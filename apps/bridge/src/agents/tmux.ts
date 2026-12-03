@@ -1,10 +1,12 @@
 import type { Run } from '../exec.ts';
-import type { TmuxTarget } from './sessions.ts';
+import { singleLine, type InputKey, type InputTarget, type SessionInput } from './input.ts';
+
+type TmuxTarget = Extract<InputTarget, { kind: 'tmux' }>;
 
 const KEY_DELAY_MS = 200;
 
 /** Sends input to tmux panes. */
-export class Tmux {
+export class Tmux implements SessionInput<TmuxTarget> {
   constructor(
     private readonly bin: string,
     private readonly run: Run,
@@ -14,8 +16,7 @@ export class Tmux {
 
   /** Types text literally into a pane and submits it with Enter. */
   async submit(target: TmuxTarget, text: string): Promise<void> {
-    // A line break would submit early, so the prompt is flattened to one line.
-    const line = text.replace(/\s*\n+\s*/g, ' ').trim();
+    const line = singleLine(text);
     if (line === '') throw new Error('Nothing to send');
     await this.exec(target, ['send-keys', '-t', target.pane, '-l', '--', line]);
     // Give the terminal UI time to take the text before the Enter key arrives.
@@ -24,7 +25,7 @@ export class Tmux {
   }
 
   /** Sends one named key such as Enter or Escape. */
-  async key(target: TmuxTarget, key: 'Enter' | 'Escape'): Promise<void> {
+  async key(target: TmuxTarget, key: InputKey): Promise<void> {
     await this.exec(target, ['send-keys', '-t', target.pane, key]);
   }
 

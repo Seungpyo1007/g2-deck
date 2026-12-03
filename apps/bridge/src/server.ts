@@ -17,7 +17,7 @@ import {
   type CommandResult,
   type ServerMessage,
 } from '@g2-deck/protocol';
-import type { ClaudeService } from './claude/service.ts';
+import type { AgentService } from './agents/service.ts';
 import type { PromptStore } from './config.ts';
 import type { JournalService } from './journal/service.ts';
 import type { Timeline } from './journal/timeline.ts';
@@ -32,7 +32,7 @@ export interface BridgeDeps {
   prompts: PromptStore;
   spotifyAuth: SpotifyAuth;
   spotify: SpotifyService;
-  claude: ClaudeService;
+  agents: AgentService;
   journal: JournalService;
   timeline: Timeline;
 }
@@ -51,15 +51,15 @@ export async function executeCommand(deps: BridgeDeps, command: Command): Promis
   switch (command.kind) {
     case 'spotify':
       return deps.spotify.execute(command.action);
-    case 'claude.prompt': {
+    case 'agent.prompt': {
       const prompt = deps.store.state.prompts.find((item) => item.id === command.promptId);
       if (!prompt) return { ok: false, message: 'Unknown prompt' };
-      const result = await deps.claude.sendPrompt(prompt, command.sessionId);
-      if (result.ok) void deps.journal.note('claude', `Sent prompt "${prompt.label}"`, Date.now());
+      const result = await deps.agents.sendPrompt(prompt, command.sessionId);
+      if (result.ok) void deps.journal.note('agent', `Sent prompt "${prompt.label}"`, Date.now());
       return result;
     }
-    case 'claude.respond':
-      return deps.claude.respond(command.sessionId, command.decision);
+    case 'agent.respond':
+      return deps.agents.respond(command.sessionId, command.decision);
     case 'journal.pause':
       await deps.journal.setPaused(command.paused);
       return { ok: true, message: command.paused ? 'Recording paused' : 'Recording resumed' };
@@ -132,7 +132,7 @@ export function createApp(deps: BridgeDeps): Hono {
   });
 
   app.post('/hooks/claude', async (c) => {
-    const error = deps.claude.handleHook(await c.req.json().catch(() => null));
+    const error = deps.agents.handleHook(await c.req.json().catch(() => null));
     return error ? c.json({ error }, 400) : c.json({ ok: true });
   });
 

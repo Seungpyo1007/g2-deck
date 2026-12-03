@@ -77,7 +77,10 @@ describe('SessionTracker', () => {
     tracker.apply({ hook_event_name: 'SessionStart', session_id: 's2', cwd: '/x/api' }, 5);
     expect(tracker.list()[0]?.id).toBe('s2');
     expect(tracker.defaultTarget()?.id).toBe('s1');
-    expect(tracker.snapshot()[0]).not.toHaveProperty('tmux');
+    expect(tracker.snapshot()[0]).not.toHaveProperty('target');
+    expect(tracker.snapshot()[0]?.agent).toBe('claude');
+    tracker.apply(hook('SessionStart', { session_id: 's3', orca_terminal: 'term_x' }), 9);
+    expect(tracker.get('s3')?.target).toEqual({ kind: 'orca', handle: 'term_x' });
   });
 
   it('prunes sessions whose pane is gone, keeping unknown servers', () => {
