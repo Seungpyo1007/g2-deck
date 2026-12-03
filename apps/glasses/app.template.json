@@ -1,0 +1,28 @@
+{
+  "package_id": "io.github.seungpyo1007.g2deck",
+  "edition": "202601",
+  "name": "G2 Deck",
+  "version": "0.1.0",
+  "min_sdk_version": "0.0.14",
+  "entrypoint": "index.html",
+  "permissions": [
+    {
+      "name": "network",
+      "desc": "Connects to your own G2 Deck bridge for music, session and journal data.",
+      "whitelist": ["${BRIDGE_ORIGIN}"]
+    },
+    {
+      "name": "location",
+      "desc": "Measures distance and pace while a walk is being tracked."
+    },
+    {
+      "name": "g2-microphone",
+      "desc": "Records speech for your private journal while the glasses are worn."
+    },
+    {
+      "name": "phone-microphone",
+      "desc": "Records speech for your private journal while the glasses are not worn."
+    }
+  ],
+  "supported_languages": ["en", "ko"]
+}
