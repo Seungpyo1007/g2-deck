@@ -37,6 +37,7 @@ export interface BridgeDeps {
   timeline: Timeline;
 }
 
+const HEARTBEAT_MS = 20_000;
 const AUDIO_FILE = /^[\w-]+\.(opus|wav)$/;
 
 function sameToken(given: string | undefined | null, expected: string): boolean {
@@ -203,12 +204,18 @@ export function startServer(
     if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
   };
 
-  const unsubscribe = deps.store.subscribe((state) => {
-    const payload = JSON.stringify({ type: 'state', state } satisfies ServerMessage);
+  const broadcast = () => {
+    const payload = JSON.stringify({
+      type: 'state',
+      state: deps.store.state,
+    } satisfies ServerMessage);
     for (const socket of sockets.clients) {
       if (socket.readyState === socket.OPEN) socket.send(payload);
     }
-  });
+  };
+  const unsubscribe = deps.store.subscribe(broadcast);
+  // A periodic snapshot lets clients tell a quiet bridge from a dead connection.
+  const heartbeat = setInterval(broadcast, HEARTBEAT_MS);
 
   sockets.on('connection', (socket) => {
     deps.spotify.addWatcher();
@@ -254,6 +261,7 @@ export function startServer(
         close: () =>
           new Promise<void>((done) => {
             unsubscribe();
+            clearInterval(heartbeat);
             for (const socket of sockets.clients) socket.terminate();
             sockets.close();
             server.close(() => done());
