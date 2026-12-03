@@ -4,7 +4,8 @@ import { emptyState, encodeAudioChunk, type AudioChunk, type State } from '@g2-d
 import { MemoryBacklog } from './recorder/backlog.ts';
 import { Framer } from './recorder/framer.ts';
 import { Uploader } from './recorder/uploader.ts';
-import { claudeLine, musicLine } from './screens/home.ts';
+import { buildDeck } from './screens/home.ts';
+import { fit } from './screens/target.ts';
 import { readerScreen } from './screens/reader.ts';
 import { sessionScreen } from './screens/session.ts';
 import { DuplicateFilter, normalizeInput } from './sdk/input.ts';
@@ -201,6 +202,7 @@ describe('screens', () => {
     },
     recorder: 'off',
     flash,
+    targetId: null,
     now: 0,
   });
   const nav = () => {
@@ -214,32 +216,60 @@ describe('screens', () => {
     return { fake, calls };
   };
 
-  it('summarises music and sessions for Home', () => {
+  const session = (id: string, status: 'idle' | 'working' | 'waiting', updatedAt: number) => ({
+    id,
+    agent: 'claude',
+    project: id === 'a' ? 'shop' : 'api',
+    cwd: `/${id}`,
+    status,
+    detail: status === 'waiting' ? 'Allow Bash: npm test?' : 'Edit cart.ts',
+    controllable: true,
+    updatedAt,
+  });
+
+  it('puts prompts first on the deck and keeps label and value rows aligned', () => {
     const state = emptyState();
-    expect(musicLine(state)).toBe('Spotify not connected');
-    state.spotify = { connected: true, track: null, device: null, updatedAt: 0 };
-    expect(musicLine(state)).toBe('Nothing playing');
-    state.sessions = [
-      {
-        id: 'a',
-        project: 'shop',
-        cwd: '/shop',
-        status: 'waiting',
-        detail: '',
-        controllable: true,
-        updatedAt: 2,
-      },
-      {
-        id: 'b',
-        project: 'api',
-        cwd: '/api',
-        status: 'working',
-        detail: '',
-        controllable: true,
-        updatedAt: 1,
-      },
-    ];
-    expect(claudeLine(state)).toBe('Claude: 1 waiting, 1 working\n   ! shop needs you');
+    state.prompts = [{ id: 'p1', label: 'Continue', text: 'Continue.' }];
+    state.sessions = [session('a', 'working', 2), session('b', 'idle', 1)];
+    const { content, actions } = buildDeck(view(state));
+    expect(content.items).toEqual([
+      'Continue',
+      'Switch target',
+      'Play / Pause',
+      'Next track',
+      'More',
+    ]);
+    expect(actions[0]).toEqual({ kind: 'agent.prompt', promptId: 'p1', sessionId: 'a' });
+    expect(content.alert).toBeUndefined();
+    expect(content.labels.split('\n')).toHaveLength(content.values.split('\n').length);
+    expect(content.values.split('\n')[0]).toBe('shop · working');
+
+    const pinned = buildDeck({ ...view(state), targetId: 'b' });
+    expect(pinned.actions[0]).toMatchObject({ sessionId: 'b' });
+    expect(pinned.content.values.split('\n')[0]).toBe('api · idle');
+  });
+
+  it('raises an alert with Approve and Deny first while any session waits', () => {
+    const state = emptyState();
+    state.prompts = [{ id: 'p1', label: 'Continue', text: 'Continue.' }];
+    state.sessions = [session('a', 'working', 2), session('b', 'waiting', 1)];
+    const { content, actions } = buildDeck(view(state));
+    expect(content.items.slice(0, 3)).toEqual(['Approve', 'Deny', 'Continue']);
+    expect(actions[0]).toEqual({ kind: 'agent.respond', sessionId: 'b', decision: 'approve' });
+    // Prompts still go to the target, not to the session that is asking.
+    expect(actions[2]).toMatchObject({ sessionId: 'a' });
+    expect(content.alert).toContain('api asks');
+    expect(content.alert).toContain('Allow Bash: npm test?');
+    expect(content.labels).toBe('MUSIC\nWALK\nREC');
+  });
+
+  it('shows setup instructions without a bridge and fits wide text', () => {
+    const { content, actions } = buildDeck({ ...view(emptyState()), link: 'unconfigured' });
+    expect(content.items).toEqual(['More']);
+    expect(actions).toEqual(['more']);
+    expect(fit('hello world', 20)).toBe('hello world');
+    expect(fit('hello world', 8)).toBe('hello wo…');
+    expect(fit('안녕하세요 반갑습니다', 10)).toBe('안녕하세요…');
   });
 
   it('offers approval only while a session waits, and maps taps to commands', () => {
@@ -248,6 +278,7 @@ describe('screens', () => {
     state.sessions = [
       {
         id: 'a',
+        agent: 'claude',
         project: 'shop',
         cwd: '/shop',
         status: 'waiting',
@@ -260,14 +291,14 @@ describe('screens', () => {
     expect(screen.render(view(state)).list?.items).toEqual(['Approve', 'Deny', '1. Continue']);
     const { fake, calls } = nav();
     screen.onInput({ kind: 'tap', index: 2 }, fake);
-    expect(calls).toEqual([['send', { kind: 'claude.prompt', promptId: 'p1', sessionId: 'a' }]]);
+    expect(calls).toEqual([['send', { kind: 'agent.prompt', promptId: 'p1', sessionId: 'a' }]]);
 
     state.sessions[0]!.status = 'idle';
     expect(screen.render(view(state)).list?.items).toEqual(['1. Continue']);
     screen.onInput({ kind: 'tap' }, fake);
     expect(calls.at(-1)).toEqual([
       'send',
-      { kind: 'claude.prompt', promptId: 'p1', sessionId: 'a' },
+      { kind: 'agent.prompt', promptId: 'p1', sessionId: 'a' },
     ]);
 
     state.sessions = [];

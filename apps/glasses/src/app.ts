@@ -5,6 +5,7 @@ import type { SettingsStore } from './net/settings.ts';
 import type { Recorder } from './recorder/recorder.ts';
 import { homeScreen } from './screens/home.ts';
 import { readerScreen } from './screens/reader.ts';
+import { resolveTarget } from './screens/target.ts';
 import { DuplicateFilter, normalizeInput } from './sdk/input.ts';
 import type { Renderer } from './sdk/renderer.ts';
 import type { Nav, Screen, View } from './view.ts';
@@ -31,6 +32,7 @@ export class App implements Nav {
   private flashTimer: ReturnType<typeof setTimeout> | undefined;
   private wearing: boolean | undefined;
   private briefOffered = false;
+  private targetId: string | null = null;
 
   constructor(private readonly deps: AppDeps) {}
 
@@ -90,8 +92,14 @@ export class App implements Nav {
       walk: walk.snapshot,
       recorder: recorder.status,
       flash: this.flashText,
+      targetId: this.targetId,
       now: Date.now(),
     };
+  }
+
+  setTarget(sessionId: string): void {
+    this.targetId = sessionId;
+    this.draw();
   }
 
   toggleWalk(): void {
@@ -159,6 +167,11 @@ export class App implements Nav {
   private onRemoteChange(): void {
     const state = this.deps.connection.state;
     if (state) this.deps.recorder.setPaused(state.journal.paused);
+    // The target is fixed once chosen, so a prompt never lands in whichever session happened to
+    // report last. It changes only when the wearer switches it or the session goes away.
+    if (state && !state.sessions.some((session) => session.id === this.targetId)) {
+      this.targetId = resolveTarget(state, null)?.id ?? null;
+    }
     this.offerBrief();
     this.draw();
   }

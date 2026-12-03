@@ -23,6 +23,8 @@ interface Box {
 export interface TextBox extends Box {
   content: string;
   border?: boolean;
+  /** Drawn at reduced brightness. Brightness applies to the whole container. */
+  dim?: boolean;
 }
 
 export interface ListBox extends Box {
