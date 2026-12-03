@@ -174,7 +174,8 @@ URLs, a `token` query parameter.
 
 Server to client (JSON text frames):
 
-- `{ "type": "state", "state": State }` – full snapshot, sent on connect and after every change.
+- `{ "type": "state", "state": State }` – full snapshot, sent on connect, after every change,
+  and at least every 20 seconds so a client can detect a dead connection.
 - `{ "type": "result", "id": string, "ok": boolean, "message"?: string }` – command outcome.
 
 Client to server:
@@ -234,6 +235,7 @@ items on the glasses); text is at most 2000 characters.
 
 ### 9.1 Capture
 
+- Recording is off until it is turned on in the phone settings page; the choice is remembered.
 - The glasses microphone is used while the glasses are worn, the phone microphone otherwise.
 - Capture restarts when the app returns to the foreground and when no audio has arrived for 10
   seconds while recording is on.
