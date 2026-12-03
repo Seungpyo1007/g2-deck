@@ -9,8 +9,9 @@ G2 Deck is a single Even Hub app for Even G2 glasses and the R1 ring that puts s
 tools on one heads-up display:
 
 - **Music** – what is playing on Spotify, with playback and volume control.
-- **Claude** – the state of Claude Code sessions running on your computer, permission approval,
-  and up to six fixed prompts that can be sent to a running session with one tap.
+- **Agents** – up to six fixed prompts that can be sent to a running coding-agent session with one
+  tap, the state of those sessions, and approval when one asks. Sessions come from Orca or from
+  Claude Code hooks.
 - **Walk** – step count, distance and pace.
 - **Journal** – an all-day audio journal: speech is recorded, transcribed and stored as a daily
   timeline, and yesterday's summary is shown the first time the app is opened each day.
@@ -26,7 +27,7 @@ It is a personal tool. It needs a companion server (the _bridge_) running on you
                               v
                       [Computer: apps/bridge]
                          |- Spotify Web API
-                         |- Claude Code hooks (in) / tmux send-keys (out)
+                         |- agent sessions: Orca, or Claude Code hooks + tmux
                          |- step ingest endpoint
                          `- journal: audio -> Opus archive -> speech-to-text -> daily summary
 ```
@@ -78,19 +79,42 @@ Long press reaches the app only when the system does not claim it for its own me
 
 ### 4.2 Screens
 
-**Home (root).** Left: list `Music`, `Claude`, `Prompts`, `Walk`, `Journal`. Right: live summary
-text – current track, Claude session counts, steps, recording state, bridge connection state.
+**Home (root): the deck.** Everything is on one page, and sending a prompt takes one tap.
+
+- Status line: clock, then date and recording state (or the connection problem, or the outcome of
+  the last action).
+- Rows of dim labels with bright values beside them: `AGENT` (target session, its state and latest
+  activity), `MUSIC` (track and artist), `WALK` (steps, or the running walk), `REC` (recorder state
+  and speech recorded today).
+- One action list on the right, which captures input. In order:
+  1. `Approve` and `Deny`, only while a session waits for an answer.
+  2. The fixed prompts. A tap sends the prompt to the target session.
+  3. `Switch target`, when more than one session takes input.
+  4. `Play / Pause`, `Next track`.
+  5. `More`, which opens the detail screens.
+
+While a session waits, a highlighted box above the rows says which session is asking and what it
+asks, and the other rows are dimmed.
+
+Label and value text are separate containers because brightness is set per container, not per
+line. Values are shortened to one line so the two columns stay aligned.
+
+**Target session.** Prompts go to one session, shown in the `AGENT` row. It starts as the most
+recently active session that takes input and then stays fixed until the wearer switches it or the
+session ends, so a prompt never lands in whichever session happened to report last. Opening a
+session from the Agents screen also makes it the target.
+
+**More.** List: `Agents`, `Music`, `Walk`, `Journal`.
 
 **Music.** Top text: track, artist, progress, volume. List: `Play/Pause`, `Next`, `Previous`,
 `Vol +`, `Vol -`. Volume changes by 10 points. If the active Spotify device does not support
 remote volume, the volume line says so and the volume items report it when tapped.
 
-**Claude.** List of sessions (`<state mark> <project name>`), most recently active first. Tap opens
-the session screen. With no sessions the screen is text only.
+**Agents.** List of sessions (`<state mark> <workspace>`), most recently active first. Tap opens the
+session screen. With no sessions the screen is text only.
 
-**Session / Prompts.** Top text: project, state, last event. List: `Approve` and `Deny` while the
-session waits for a permission decision, then the configured prompts. Tap sends. `Prompts` on Home
-opens this screen for the most recently active session.
+**Session.** Top text: workspace, agent, state, last event. List: `Approve` and `Deny` while the
+session waits, then the prompts.
 
 **Walk.** Text only. Today's steps (when a step source is configured), and for the current walk:
 elapsed time, distance, pace. Tap starts and stops a walk. A finished walk is added to the journal
@@ -187,13 +211,13 @@ The schemas are defined in `packages/protocol`.
 
 ### 6.5 Commands
 
-| Command          | Fields                                                 | Effect                                  |
-| ---------------- | ------------------------------------------------------ | --------------------------------------- |
-| `spotify`        | `action`: toggle, next, previous, volumeUp, volumeDown | Control playback                        |
-| `claude.prompt`  | `promptId`, `sessionId?`                               | Type a prompt into a session and submit |
-| `claude.respond` | `sessionId`, `decision`: approve, deny                 | Answer a permission request             |
-| `journal.pause`  | `paused`                                               | Pause or resume recording               |
-| `walk.log`       | `startedAt`, `endedAt`, `distanceM`, `steps?`          | Add a walk to the timeline              |
+| Command         | Fields                                                 | Effect                                  |
+| --------------- | ------------------------------------------------------ | --------------------------------------- |
+| `spotify`       | `action`: toggle, next, previous, volumeUp, volumeDown | Control playback                        |
+| `agent.prompt`  | `promptId`, `sessionId?`                               | Type a prompt into a session and submit |
+| `agent.respond` | `sessionId`, `decision`: approve, deny                 | Answer a waiting session                |
+| `journal.pause` | `paused`                                               | Pause or resume recording               |
+| `walk.log`      | `startedAt`, `endedAt`, `distanceM`, `steps?`          | Add a walk to the timeline              |
 
 ## 7. Spotify
 
@@ -205,31 +229,48 @@ The schemas are defined in `packages/protocol`.
   after each command.
 - Controlling playback requires Spotify Premium.
 
-## 8. Claude Code
+## 8. Agents
 
-### 8.1 Session tracking
+A session is one coding agent running in a terminal. Each has an agent name (`claude`, `codex`,
+...), a workspace name, and a state:
 
-Claude Code hooks run `scripts/claude-hook.sh`, which forwards the hook payload together with the
-tmux pane of the session to `POST /hooks/claude`. The bridge keeps one record per session:
+| State     | Meaning                                                                       |
+| --------- | ----------------------------------------------------------------------------- |
+| `idle`    | Finished; waiting for the next prompt                                         |
+| `working` | Processing a prompt                                                           |
+| `waiting` | Blocked until the user answers (a permission or plan approval, or a question) |
 
-| State     | Meaning                            | Entered on                      |
-| --------- | ---------------------------------- | ------------------------------- |
-| `idle`    | Waiting for the user's next prompt | session start, turn finished    |
-| `working` | Processing a prompt                | prompt submitted, tool activity |
-| `waiting` | Blocked on a permission decision   | permission request              |
+### 8.1 Session sources
 
-A session is removed when it ends or when its tmux pane no longer exists.
+`agents.source` in `config.json` selects where sessions come from.
+
+- `orca` – every agent the Orca app runs in an open terminal, read by polling `orca agent list` and
+  `orca terminal list` every 3 seconds. No hooks are needed and any agent works. Input is sent with
+  `orca terminal send`.
+- `hooks` – Claude Code sessions, reported by hooks through `scripts/claude-hook.sh`. Input goes
+  through tmux, or through Orca when the session runs in an Orca terminal.
+- `auto` (default) – `orca` when the Orca app is running at bridge start, otherwise `hooks`.
+
+With `orca` as the source, hook events are accepted and ignored so sessions are not listed twice.
+Orca reports `blocked` and `waiting`; both map to `waiting`. Sleeping agents (no open terminal) are
+not listed.
+
+With `hooks`, a session is removed when it ends or when its tmux pane no longer exists.
 
 ### 8.2 Sending input
 
-Prompts are typed into the session's tmux pane with `tmux send-keys -l` and submitted with Enter.
-Line breaks in a prompt are replaced by spaces. Sessions that are not running inside tmux are shown
-but cannot receive input.
+A prompt is typed into the session's terminal and submitted with Enter. Line breaks in a prompt are
+replaced by spaces. `Approve` sends Enter (agent menus open with the affirmative option selected)
+and `Deny` sends Escape. Sessions without a known terminal are shown but cannot receive input.
+
+Orca refuses a prompt while the agent shows a menu; the glasses then say that the menu must be
+answered first.
 
 ### 8.3 Prompts
 
 One to six prompts, each `{ id, label, text }`. Labels are at most 40 characters (they are list
-items on the glasses); text is at most 2000 characters.
+items on the glasses); text is at most 2000 characters. Prompts are the main interaction and are
+listed first on Home.
 
 ## 9. Journal
 
@@ -285,8 +326,7 @@ segment keeps a map from audio offset to wall-clock time so transcript entries c
 }
 ```
 
-`type` is one of `speech`, `music` (track started), `claude` (session started, prompt sent, turn
-finished), `walk`.
+`type` is one of `speech`, `music` (track started), `agent` (prompt sent, turn finished), `walk`.
 
 ### 9.5 Transcription
 

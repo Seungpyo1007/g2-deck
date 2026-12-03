@@ -26,10 +26,15 @@ esac
 SOCKET="${TMUX%%,*}"
 escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 
+EXTRA=""
 if [ -n "$TMUX_PANE" ]; then
-  EXTRA=$(printf ',"tmux_pane":"%s","tmux_socket":"%s"}' "$(escape "$TMUX_PANE")" "$(escape "$SOCKET")")
-  PAYLOAD="${PAYLOAD%\}}$EXTRA"
+  EXTRA=$(printf ',"tmux_pane":"%s","tmux_socket":"%s"' "$(escape "$TMUX_PANE")" "$(escape "$SOCKET")")
 fi
+# Set in terminals opened by Orca.
+if [ -n "$ORCA_TERMINAL_HANDLE" ]; then
+  EXTRA="$EXTRA$(printf ',"orca_terminal":"%s"' "$(escape "$ORCA_TERMINAL_HANDLE")")"
+fi
+[ -n "$EXTRA" ] && PAYLOAD="${PAYLOAD%\}}$EXTRA}"
 
 printf '%s' "$PAYLOAD" | curl --silent --max-time 2 --output /dev/null \
   -X POST "http://127.0.0.1:$PORT/hooks/claude" \

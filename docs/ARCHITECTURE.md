@@ -21,7 +21,7 @@ src/config.ts        config directory, token, prompts
 src/store.ts         in-memory state + change notification
 src/server.ts        HTTP routes, WebSocket, auth, command dispatch
 src/spotify/         OAuth (PKCE), Web API client, poller
-src/claude/          hook event reducer, tmux input
+src/agents/          session sources (Orca, Claude Code hooks) and terminal input (Orca, tmux)
 src/journal/         audio segmenter, encoder, transcriber, timeline, summariser
 src/steps.ts         step ingest
 ```
