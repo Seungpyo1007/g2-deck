@@ -1,0 +1,185 @@
+import type { DeviceStatus, EvenAppBridge, EvenHubEvent } from '@evenrealities/even_hub_sdk';
+import { emptyState, localDate, truncate, type Command, type JournalDay } from '@g2-deck/protocol';
+import type { Connection } from './net/connection.ts';
+import type { SettingsStore } from './net/settings.ts';
+import type { Recorder } from './recorder/recorder.ts';
+import { homeScreen } from './screens/home.ts';
+import { readerScreen } from './screens/reader.ts';
+import { DuplicateFilter, normalizeInput } from './sdk/input.ts';
+import type { Renderer } from './sdk/renderer.ts';
+import type { Nav, Screen, View } from './view.ts';
+import type { WalkTracker } from './walk.ts';
+
+const FLASH_MS = 3000;
+/** Flash messages share a line with other text, so they are kept to one line. */
+const FLASH_CHARS = 44;
+
+export interface AppDeps {
+  bridge: EvenAppBridge;
+  renderer: Renderer;
+  connection: Connection;
+  settings: SettingsStore;
+  recorder: Recorder;
+  walk: WalkTracker;
+}
+
+/** The glasses UI: a stack of screens, redrawn whenever anything they show changes. */
+export class App implements Nav {
+  private readonly stack: Screen[] = [homeScreen()];
+  private readonly filter = new DuplicateFilter();
+  private flashText = '';
+  private flashTimer: ReturnType<typeof setTimeout> | undefined;
+  private wearing: boolean | undefined;
+  private briefOffered = false;
+
+  constructor(private readonly deps: AppDeps) {}
+
+  start(): void {
+    const { bridge, connection, recorder, walk } = this.deps;
+    connection.onChange = () => this.onRemoteChange();
+    recorder.onChange = () => this.draw();
+    walk.onChange = () => this.draw();
+
+    bridge.onEvenHubEvent((event) => this.onSdkEvent(event));
+    bridge.onDeviceStatusChanged((status) => this.onDeviceStatus(status));
+    void bridge
+      .getDeviceInfo()
+      .then((info) => info?.isGlasses() && this.onDeviceStatus(info.status))
+      .catch(() => undefined);
+
+    // Keeps the clock, track position and walk timer moving.
+    setInterval(() => this.draw(), 1000);
+    this.draw();
+  }
+
+  // --- Nav ---
+
+  push(screen: Screen): void {
+    this.stack.push(screen);
+    this.clearFlash();
+    this.draw();
+  }
+
+  pop(): void {
+    if (this.stack.length > 1) this.stack.pop();
+    this.clearFlash();
+    this.draw();
+  }
+
+  exit(): void {
+    void this.deps.bridge.shutDownPageContainer(1);
+  }
+
+  flash(message: string): void {
+    clearTimeout(this.flashTimer);
+    this.flashText = truncate(message.replace(/\s+/g, ' '), FLASH_CHARS);
+    if (message) this.flashTimer = setTimeout(() => this.flash(''), FLASH_MS);
+    this.draw();
+  }
+
+  async send(command: Command): Promise<void> {
+    const result = await this.deps.connection.send(command);
+    this.flash(result.message ?? (result.ok ? 'Done' : 'Failed'));
+  }
+
+  view(): View {
+    const { connection, walk, recorder } = this.deps;
+    return {
+      link: connection.status,
+      remote: connection.state ?? emptyState(),
+      walk: walk.snapshot,
+      recorder: recorder.status,
+      flash: this.flashText,
+      now: Date.now(),
+    };
+  }
+
+  toggleWalk(): void {
+    const { walk, connection } = this.deps;
+    if (!walk.snapshot.active) {
+      const steps = connection.state?.steps;
+      void walk.start(steps && steps.date === localDate() ? steps.steps : null);
+      return;
+    }
+    const stepsAtStart = walk.snapshot.stepsAtStart;
+    const finished = walk.stop();
+    if (!finished) return;
+    const steps = connection.state?.steps;
+    const walked =
+      steps && stepsAtStart !== null && steps.date === localDate(finished.startedAt)
+        ? Math.max(0, steps.steps - stepsAtStart)
+        : undefined;
+    void connection.send({ kind: 'walk.log', ...finished, steps: walked });
+  }
+
+  async journalDay(date: string): Promise<JournalDay | null> {
+    try {
+      const response = await this.deps.connection.http(`/journal/${date}`);
+      return response.ok ? ((await response.json()) as JournalDay) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // --- Events ---
+
+  private onSdkEvent(event: EvenHubEvent): void {
+    if (event.audioEvent) {
+      this.deps.recorder.handleAudio(event.audioEvent);
+      return;
+    }
+    const input = normalizeInput(event);
+    if (!input || !this.filter.accept(input, Date.now())) return;
+
+    switch (input.kind) {
+      case 'foreground':
+        // The page may have been covered or dropped while the app was away.
+        this.deps.renderer.invalidate();
+        this.deps.connection.wake();
+        this.deps.recorder.ensure();
+        this.draw();
+        return;
+      case 'background':
+        return;
+      case 'longPress':
+        void this.send({ kind: 'spotify', action: 'toggle' });
+        return;
+      default:
+        this.stack[this.stack.length - 1]!.onInput(input, this);
+    }
+  }
+
+  private onDeviceStatus(status: DeviceStatus): void {
+    if (status.isWearing === undefined) return;
+    this.wearing = status.isWearing;
+    this.deps.recorder.setWearing(status.isWearing);
+    this.offerBrief();
+  }
+
+  private onRemoteChange(): void {
+    const state = this.deps.connection.state;
+    if (state) this.deps.recorder.setPaused(state.journal.paused);
+    this.offerBrief();
+    this.draw();
+  }
+
+  /** Opens yesterday's summary once per day, the first time it is available on a worn device. */
+  private offerBrief(): void {
+    const brief = this.deps.connection.state?.journal.brief;
+    if (this.briefOffered || !brief || this.wearing === false) return;
+    if (this.stack.length !== 1) return;
+    this.briefOffered = true;
+    if (brief.date === this.deps.settings.value.briefSeen) return;
+    void this.deps.settings.update({ briefSeen: brief.date });
+    this.push(readerScreen(`Yesterday ${brief.date}`, brief.text));
+  }
+
+  private clearFlash(): void {
+    clearTimeout(this.flashTimer);
+    this.flashText = '';
+  }
+
+  private draw(): void {
+    this.deps.renderer.render(this.stack[this.stack.length - 1]!.render(this.view()));
+  }
+}
