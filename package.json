@@ -1,0 +1,33 @@
+{
+  "name": "g2-deck",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A unified HUD for Even G2 glasses and the R1 ring: music, coding sessions, walking and a daily journal.",
+  "license": "MIT",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev:glasses": "npm run dev -w @g2-deck/glasses",
+    "dev:bridge": "npm run dev -w @g2-deck/bridge",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "vitest run",
+    "lint": "prettier --check .",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "prettier": "^3.10.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
+  }
+}

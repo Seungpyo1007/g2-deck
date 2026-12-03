@@ -1,0 +1,24 @@
+{
+  "name": "@g2-deck/glasses",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "manifest": "node ../../scripts/gen-manifest.mjs",
+    "pack": "npm run build && npm run manifest && evenhub pack app.json dist -o g2-deck.ehpk",
+    "sim": "evenhub-simulator http://localhost:5173 --automation-port 9898",
+    "qr": "node ../../scripts/qr.mjs"
+  },
+  "dependencies": {
+    "@evenrealities/even_hub_sdk": "^0.0.16",
+    "@g2-deck/protocol": "^0.1.0"
+  },
+  "devDependencies": {
+    "@evenrealities/evenhub-cli": "^0.2.0",
+    "@evenrealities/evenhub-simulator": "^0.9.5",
+    "vite": "^8.4.1"
+  }
+}

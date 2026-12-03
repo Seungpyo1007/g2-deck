@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.ehpk
+*.log
+.DS_Store
+.env
+.env.local
+apps/glasses/app.json
+coverage/
+CLAUDE.md
+.claude/
