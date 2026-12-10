@@ -45,16 +45,21 @@ full snapshot, so a suspended or restarted WebView recovers by reconnecting.
 
 These come from the Even Hub SDK (0.0.16) and shape the design.
 
-- Display: 576 x 288, 4-bit greyscale. A page holds text, list and image containers (at most 4
-  image and 8 other containers). No font, size or alignment control.
+- Display: the app draws on a 576 x 288 canvas, 4-bit greyscale. This is the whole drawable area;
+  nothing an app does makes it larger. A page holds text, list and image containers (at most 4
+  image and 8 other containers). One built-in font, 27 px per line, no size or alignment control.
+  Brightness is set per text container.
 - Exactly one container per page captures input.
 - Gestures: tap, double tap, swipe up, swipe down, long press. The ring and the temple touchpads
   produce the same events.
-- Swipes move the list selection inside the firmware. The app is told only when a boundary is hit,
-  so there is no continuous dial; adjustable values use explicit list items (for example
-  `Vol +` / `Vol -`).
-- A list cannot be updated in place; changing it rebuilds the page (visible flicker). Text can be
-  updated in place without flicker. Therefore live values are text and menus are lists.
+- A swipe scrolls the capturing container inside the firmware. The app is told only when a
+  boundary is hit, so there is no continuous dial; adjustable values use explicit menu items (for
+  example `Vol +` / `Vol -`).
+- The firmware list container moves its own selection, but it cannot be styled or updated in
+  place: changing an item rebuilds the page (visible flicker) and resets the selection. Text can
+  be updated in place without flicker.
+- An image container is at most 288 x 144, and a full-canvas refresh takes about 0.8 s, so images
+  are not used for the interface.
 - Double tap on the root page must open the system exit dialog (`shutDownPageContainer(1)`).
 - The SDK has no step counter and no speech-to-text. It provides phone GPS and raw microphone PCM
   (16 kHz, 16-bit, mono) from the glasses or the phone.
@@ -64,16 +69,32 @@ These come from the Even Hub SDK (0.0.16) and shape the design.
 
 ## 4. Glasses UI
 
-### 4.1 Input map
+### 4.1 Menus and input
+
+Menus are drawn by the app as text; the firmware list container is not used. A menu is two text
+containers side by side: a narrow one holding the cursor (`>`) and one holding the labels. Input
+is captured by an empty full-screen text container behind everything else. Because it has nothing
+to scroll, every swipe hits its boundary at once and is reported, so one swipe moves the cursor
+one item. **[verify on device]**
+
+This is what the design gains over the firmware list:
+
+- The full width is usable: no list frame, scroll bar or fixed row style.
+- Moving the cursor or changing the items is an in-place text update. Menu screens never rebuild
+  and never flicker while they are open.
+- The cursor belongs to the app. It stays on the same item when items appear or disappear around
+  it, and it wraps from the last item to the first and back.
+- A menu longer than the screen scrolls with the cursor; `^` and `v` in the cursor column mark
+  that there is more above or below.
 
 The map is identical for the ring and the temple touchpads.
 
-| Gesture    | List screen                                          | Text screen       |
-| ---------- | ---------------------------------------------------- | ----------------- |
-| Swipe      | Move selection (firmware)                            | Scroll (firmware) |
-| Tap        | Activate selected item                               | Screen action     |
-| Double tap | Back (exit dialog on Home)                           | Back              |
-| Long press | Toggle play/pause, any screen **[verify on device]** | same              |
+| Gesture    | Menu screen                                          | Text screen          |
+| ---------- | ---------------------------------------------------- | -------------------- |
+| Swipe      | Move the cursor                                      | Previous / next page |
+| Tap        | Activate the item under the cursor                   | Screen action        |
+| Double tap | Back (exit dialog on Home)                           | Back                 |
+| Long press | Toggle play/pause, any screen **[verify on device]** | same                 |
 
 Long press reaches the app only when the system does not claim it for its own menu.
 
@@ -81,49 +102,51 @@ Long press reaches the app only when the system does not claim it for its own me
 
 **Home (root): the deck.** Everything is on one page, and sending a prompt takes one tap.
 
-- Status line: clock, then date and recording state (or the connection problem, or the outcome of
-  the last action).
-- Rows of dim labels with bright values beside them: `AGENT` (target session, its state and latest
-  activity), `MUSIC` (track and artist), `WALK` (steps, or the running walk), `REC` (recorder state
-  and speech recorded today).
-- One action list on the right, which captures input. In order:
+- First line: clock, then the target session and its state.
+- Second line (dim): the session's latest activity. The outcome of the last action and connection
+  problems appear here for a few seconds, in the line of sight.
+- The action menu on the left, up to seven rows. In order:
   1. `Approve` and `Deny`, only while a session waits for an answer.
   2. The fixed prompts. A tap sends the prompt to the target session.
   3. `Switch target`, when more than one session takes input.
   4. `Play / Pause`, `Next track`.
   5. `More`, which opens the detail screens.
+- Ambient values (dim) beside the menu: track and artist, steps or the running walk, recorder
+  state and speech recorded today, date. Empty values are left out rather than labelled.
 
-While a session waits, a highlighted box above the rows says which session is asking and what it
-asks, and the other rows are dimmed.
+The cursor starts on the first prompt. While a session waits, the first line reads
+`! <workspace> needs you` and the second line shows what it asks. The cursor does not move to
+`Approve` by itself, so a tap that was already on its way never becomes an approval; `Approve` is
+directly above the prompts.
 
-Label and value text are separate containers because brightness is set per container, not per
-line. Values are shortened to one line so the two columns stay aligned.
+Dim and bright text are separate containers because brightness is set per container, not per
+line. Lines are shortened to fit so nothing wraps.
 
-**Target session.** Prompts go to one session, shown in the `AGENT` row. It starts as the most
+**Target session.** Prompts go to one session, shown in the first line. It starts as the most
 recently active session that takes input and then stays fixed until the wearer switches it or the
 session ends, so a prompt never lands in whichever session happened to report last. Opening a
 session from the Agents screen also makes it the target.
 
-**More.** List: `Agents`, `Music`, `Walk`, `Journal`.
+**More.** Menu: `Agents`, `Music`, `Walk`, `Journal`.
 
-**Music.** Top text: track, artist, progress, volume. List: `Play/Pause`, `Next`, `Previous`,
+**Music.** Top text: track, artist, progress, volume. Menu: `Play/Pause`, `Next`, `Previous`,
 `Vol +`, `Vol -`. Volume changes by 10 points. If the active Spotify device does not support
 remote volume, the volume line says so and the volume items report it when tapped.
 
-**Agents.** List of sessions (`<state mark> <workspace>`), most recently active first. Tap opens the
+**Agents.** Menu of sessions (`<state mark> <workspace>`), most recently active first. Tap opens the
 session screen. With no sessions the screen is text only.
 
-**Session.** Top text: workspace, agent, state, last event. List: `Approve` and `Deny` while the
+**Session.** Top text: workspace, agent, state, last event. Menu: `Approve` and `Deny` while the
 session waits, then the prompts.
 
 **Walk.** Text only. Today's steps (when a step source is configured), and for the current walk:
 elapsed time, distance, pace. Tap starts and stops a walk. A finished walk is added to the journal
 timeline.
 
-**Journal.** Top text: recording state and today's recorded speech time. List: `Yesterday`,
+**Journal.** Top text: recording state and today's recorded speech time. Menu: `Yesterday`,
 `Today so far`, `Pause recording` / `Resume recording`.
 
-**Reader.** Paged text used for summaries. Tap shows the next page; after the last page it returns.
+**Reader.** Paged text used for summaries. Tap or swipe shows the next page; after the last page it returns.
 Double tap returns immediately.
 
 ### 4.3 Morning brief
@@ -268,7 +291,7 @@ answered first.
 
 ### 8.3 Prompts
 
-One to six prompts, each `{ id, label, text }`. Labels are at most 40 characters (they are list
+One to six prompts, each `{ id, label, text }`. Labels are at most 40 characters (they are menu
 items on the glasses); text is at most 2000 characters. Prompts are the main interaction and are
 listed first on Home.
 
