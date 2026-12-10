@@ -1,17 +1,17 @@
 import { truncate, type AgentSession } from '@g2-deck/protocol';
 import type { Screen } from '../view.ts';
-import { headedList, lines, textPage } from './layout.ts';
+import { CursorMenu } from './cursor.ts';
+import { lines, menuPage, menuRows, textPage } from './layout.ts';
 import { sessionScreen } from './session.ts';
 
-const MARK: Record<AgentSession['status'], string> = { waiting: '!', working: '>', idle: '-' };
+const MARK: Record<AgentSession['status'], string> = { waiting: '!', working: '*', idle: '-' };
+const HEAD_LINES = 1;
 
 export function agentsScreen(): Screen {
-  // Ids in the order they were last drawn, so a tap maps to what the wearer saw.
-  let shown: string[] = [];
+  const menu = new CursorMenu<string>(menuRows(HEAD_LINES));
   return {
     render(view) {
       const sessions = view.remote.sessions;
-      shown = sessions.map((session) => session.id);
       if (sessions.length === 0) {
         return textPage(
           lines(
@@ -23,19 +23,23 @@ export function agentsScreen(): Screen {
           ),
         );
       }
-      const items = sessions.map(
-        (session) => `${MARK[session.status]} ${truncate(session.project, 30)}  ${session.status}`,
+      menu.set(
+        sessions.map((session) => ({
+          key: session.id,
+          label: `${MARK[session.status]} ${truncate(session.project, 30)}  ${session.status}`,
+          action: session.id,
+        })),
       );
-      return headedList(lines(`Agents (${sessions.length})`, view.flash), items, 64);
+      return menuPage(view.flash || `Agents (${sessions.length})`, HEAD_LINES, menu.text());
     },
     onInput(event, nav) {
       if (event.kind === 'doubleTap') return nav.pop();
-      if (event.kind !== 'tap') return;
-      const id = shown[event.index ?? 0];
-      if (!id) return;
+      const hit = menu.input(event);
+      if (hit === 'moved') return nav.refresh();
+      if (!hit) return;
       // Opening a session also makes it the target for prompts sent from Home.
-      nav.setTarget(id);
-      nav.push(sessionScreen(id));
+      nav.setTarget(hit.action);
+      nav.push(sessionScreen(hit.action));
     },
   };
 }

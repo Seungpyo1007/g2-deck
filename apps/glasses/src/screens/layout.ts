@@ -1,4 +1,4 @@
-import { SCREEN, type ListBox, type Page, type TextBox } from '../sdk/page.ts';
+import { SCREEN, type Page, type TextBox } from '../sdk/page.ts';
 
 const GAP = 4;
 
@@ -10,46 +10,65 @@ export function textPage(content: string): Page {
   };
 }
 
-/** A text area above a list that captures input. */
-export function headedList(content: string, items: string[], headerHeight: number): Page {
-  const text: TextBox = {
-    name: 'head',
-    x: 0,
-    y: 0,
-    width: SCREEN.width,
-    height: headerHeight,
-    content,
-  };
-  const list: ListBox = {
-    name: 'list',
-    x: 0,
-    y: headerHeight + GAP,
-    width: SCREEN.width,
-    height: SCREEN.height - headerHeight - GAP,
-    items,
-  };
-  return { texts: [text], list, capture: 'list' };
+/** Height of one text line in the firmware font. */
+const LINE = 27;
+const PAD = 6;
+const CURSOR_WIDTH = 30;
+
+/** Height of a text container that shows `count` lines without scrolling. */
+function linesHeight(count: number): number {
+  return count * LINE + PAD * 2 + 3;
 }
 
-/** A list on the left that captures input, with a text panel on the right. */
-export function sideMenu(items: string[], content: string, menuWidth: number): Page {
-  const list: ListBox = {
-    name: 'menu',
-    x: 0,
-    y: 0,
-    width: menuWidth,
-    height: SCREEN.height,
-    items,
+/**
+ * Swipes and taps go to an empty container behind everything else. Because it never has anything
+ * to scroll, every swipe reaches its boundary and is reported to the app.
+ */
+function inputLayer(): TextBox {
+  return { name: 'input', x: 0, y: 0, width: SCREEN.width, height: SCREEN.height, content: ' ' };
+}
+
+function menuBoxes(
+  menu: MenuText,
+  x: number,
+  y: number,
+  width: number,
+): [cursor: TextBox, labels: TextBox] {
+  const height = SCREEN.height - y;
+  return [
+    { name: 'cursor', x, y, width: CURSOR_WIDTH, height, content: menu.marks },
+    {
+      name: 'menu',
+      x: x + CURSOR_WIDTH,
+      y,
+      width: width - CURSOR_WIDTH,
+      height,
+      content: menu.labels,
+    },
+  ];
+}
+
+export interface MenuText {
+  marks: string;
+  labels: string;
+}
+
+/** Menu rows that fit under a header of `headLines` lines. */
+export function menuRows(headLines: number): number {
+  return Math.floor((SCREEN.height - linesHeight(headLines) - GAP - PAD * 2) / LINE);
+}
+
+/** A header above a full-width cursor menu. */
+export function menuPage(head: string, headLines: number, menu: MenuText): Page {
+  const top = linesHeight(headLines);
+  return {
+    texts: [
+      inputLayer(),
+      { name: 'head', x: 0, y: 0, width: SCREEN.width, height: top, content: head },
+      ...menuBoxes(menu, 0, top + GAP, SCREEN.width),
+    ],
+    capture: 'input',
   };
-  const text: TextBox = {
-    name: 'info',
-    x: menuWidth + GAP,
-    y: 0,
-    width: SCREEN.width - menuWidth - GAP,
-    height: SCREEN.height,
-    content,
-  };
-  return { texts: [text], list, capture: 'menu' };
 }
 
 export function clock(ms: number): string {
@@ -63,77 +82,61 @@ export function lines(...parts: (string | false | null | undefined)[]): string {
 
 export interface DeckContent {
   clock: string;
-  status: string;
-  /** Label and value lines, drawn side by side; both must have the same number of lines. */
-  labels: string;
-  values: string;
-  /** A highlighted box above the rows, for something that needs the wearer. */
-  alert?: string;
-  items: string[];
+  /** What the prompts go to, or what needs the wearer. */
+  title: string;
+  /** One line under the title: the latest event, a question, or the result of a command. */
+  detail: string;
+  menu: MenuText;
+  /** Ambient values beside the menu, one per line. */
+  side: string;
 }
 
-const DECK = { listX: 396, labelWidth: 96, top: 44, alertHeight: 110 } as const;
+const DECK = { clockWidth: 84, menuWidth: 330 } as const;
+const DECK_TOP = linesHeight(1) * 2;
+
+/** Menu rows on the deck. */
+export const DECK_ROWS = Math.floor((SCREEN.height - DECK_TOP - PAD * 2) / LINE);
 
 /**
- * Everything on one page: a status line, labelled rows of live values, and one action list on the
- * right that captures input. Dim and bright text are separate containers because brightness is
- * set per container.
+ * Everything on one page, drawn without the firmware list so the whole width is usable and
+ * nothing rebuilds: two header lines, the action menu, and ambient values beside it. Dim and
+ * bright text are separate containers because brightness is set per container.
  */
 export function deckPage(content: DeckContent): Page {
-  const rowsTop = content.alert ? DECK.top + DECK.alertHeight + GAP : DECK.top;
-  const valueX = DECK.labelWidth + GAP;
-  const valueWidth = DECK.listX - GAP - valueX;
-  const texts: TextBox[] = [
-    { name: 'clock', x: 0, y: 0, width: DECK.labelWidth, height: 42, content: content.clock },
-    {
-      name: 'status',
-      x: valueX,
-      y: 0,
-      width: valueWidth,
-      height: 42,
-      content: content.status,
-      dim: true,
-    },
-  ];
-  if (content.alert) {
-    texts.push({
-      name: 'alert',
-      x: 0,
-      y: DECK.top,
-      width: DECK.listX - GAP,
-      height: DECK.alertHeight,
-      content: content.alert,
-      border: true,
-    });
-  }
-  texts.push(
-    {
-      name: 'labels',
-      x: 0,
-      y: rowsTop,
-      width: DECK.labelWidth,
-      height: SCREEN.height - rowsTop,
-      content: content.labels,
-      dim: true,
-    },
-    {
-      name: 'values',
-      x: valueX,
-      y: rowsTop,
-      width: valueWidth,
-      height: SCREEN.height - rowsTop,
-      content: content.values,
-      // Everything else steps back while the alert is up.
-      dim: Boolean(content.alert),
-    },
-  );
-  const list: ListBox = {
-    name: 'actions',
-    x: DECK.listX,
-    y: 0,
-    width: SCREEN.width - DECK.listX,
-    height: SCREEN.height,
-    items: content.items,
+  const row = linesHeight(1);
+  const sideX = DECK.menuWidth + GAP;
+  return {
+    texts: [
+      inputLayer(),
+      { name: 'clock', x: 0, y: 0, width: DECK.clockWidth, height: row, content: content.clock },
+      {
+        name: 'title',
+        x: DECK.clockWidth,
+        y: 0,
+        width: SCREEN.width - DECK.clockWidth,
+        height: row,
+        content: content.title,
+      },
+      {
+        name: 'detail',
+        x: 0,
+        y: row,
+        width: SCREEN.width,
+        height: row,
+        content: content.detail,
+        dim: true,
+      },
+      ...menuBoxes(content.menu, 0, DECK_TOP, DECK.menuWidth),
+      {
+        name: 'side',
+        x: sideX,
+        y: DECK_TOP,
+        width: SCREEN.width - sideX,
+        height: SCREEN.height - DECK_TOP,
+        content: content.side,
+        dim: true,
+      },
+    ],
+    capture: 'input',
   };
-  return { texts, list, capture: 'actions' };
 }

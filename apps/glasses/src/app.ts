@@ -79,6 +79,10 @@ export class App implements Nav {
     this.draw();
   }
 
+  refresh(): void {
+    this.draw();
+  }
+
   async send(command: Command): Promise<void> {
     const result = await this.deps.connection.send(command);
     this.flash(result.message ?? (result.ok ? 'Done' : 'Failed'));

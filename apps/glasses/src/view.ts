@@ -24,6 +24,8 @@ export interface Nav {
   /** Shows the system exit dialog. */
   exit(): void;
   flash(message: string): void;
+  /** Redraws after a screen changed its own state, e.g. moved its cursor. */
+  refresh(): void;
   /** Sends a command to the bridge and flashes the outcome. */
   send(command: Command): Promise<void>;
   view(): View;
