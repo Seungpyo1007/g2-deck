@@ -11,6 +11,9 @@ import {
 import { LIMITS, clipBytes, listItems, planRender, safeText, type Page } from './page.ts';
 
 const RETRY_MS = 5000;
+/** Text brightness levels (0-4). */
+const BRIGHT = 4;
+const DIM = 2;
 
 /** Container ids are assigned by position: texts first, then the list. */
 function containerId(page: Page, name: string): number {
@@ -34,6 +37,7 @@ function containers(page: Page) {
         containerName: text.name,
         isEventCapture: page.capture === text.name ? 1 : 0,
         content: clipBytes(safeText(text.content), LIMITS.rebuildTextBytes),
+        textColor: text.dim ? DIM : BRIGHT,
       }),
   );
   const list = page.list;

@@ -1,6 +1,7 @@
 import { formatDuration, truncate, type SpotifyAction } from '@g2-deck/protocol';
 import type { Screen, View } from '../view.ts';
-import { headedList, lines } from './layout.ts';
+import { CursorMenu } from './cursor.ts';
+import { lines, menuPage, menuRows } from './layout.ts';
 
 const ITEMS: { label: string; action: SpotifyAction }[] = [
   { label: 'Play / Pause', action: 'toggle' },
@@ -9,6 +10,8 @@ const ITEMS: { label: string; action: SpotifyAction }[] = [
   { label: 'Vol +', action: 'volumeUp' },
   { label: 'Vol -', action: 'volumeDown' },
 ];
+
+const HEAD_LINES = 4;
 
 function header(view: View): string {
   const { connected, track, device, updatedAt } = view.remote.spotify;
@@ -33,18 +36,15 @@ function header(view: View): string {
 }
 
 export function musicScreen(): Screen {
+  const menu = new CursorMenu<SpotifyAction>(menuRows(HEAD_LINES));
+  menu.set(ITEMS.map((item) => ({ key: item.action, label: item.label, action: item.action })));
   return {
-    render: (view) =>
-      headedList(
-        header(view),
-        ITEMS.map((item) => item.label),
-        124,
-      ),
+    render: (view) => menuPage(header(view), HEAD_LINES, menu.text()),
     onInput(event, nav) {
       if (event.kind === 'doubleTap') return nav.pop();
-      if (event.kind !== 'tap') return;
-      const item = ITEMS[event.index ?? 0];
-      if (item) void nav.send({ kind: 'spotify', action: item.action });
+      const hit = menu.input(event);
+      if (hit === 'moved') return nav.refresh();
+      if (hit) void nav.send({ kind: 'spotify', action: hit.action });
     },
   };
 }

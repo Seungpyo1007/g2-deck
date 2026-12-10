@@ -1,8 +1,11 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ClaudeService } from './claude/service.ts';
-import { Tmux } from './claude/tmux.ts';
+import { InputRouter } from './agents/input.ts';
+import { OrcaCli, OrcaSource } from './agents/orca.ts';
+import { AgentService, type AgentBackend } from './agents/service.ts';
+import { SessionTracker } from './agents/sessions.ts';
+import { Tmux } from './agents/tmux.ts';
 import { JsonFile, PromptStore, configDir, loadConfig } from './config.ts';
 import { run } from './exec.ts';
 import { JournalService } from './journal/service.ts';
@@ -49,14 +52,21 @@ const spotify = new SpotifyService(store, spotifyAuth, new SpotifyClient(spotify
     void journal.note('music', `${track.title} - ${track.artist}`, Date.now()),
 });
 
-const claude = new ClaudeService(store, new Tmux(config.tmuxBin, run), {
-  onNote: (text, at) => void journal.note('claude', text, at),
+const tmux = new Tmux(config.tmuxBin, run);
+const orca = new OrcaCli(config.agents.orcaBin, run);
+const useOrca =
+  config.agents.source === 'orca' || (config.agents.source === 'auto' && (await orca.available()));
+const backend: AgentBackend = useOrca
+  ? { kind: 'orca', source: new OrcaSource(orca) }
+  : { kind: 'hooks', tracker: new SessionTracker(), tmux };
+const agents = new AgentService(store, backend, new InputRouter(tmux, orca), {
+  onNote: (text, at) => void journal.note('agent', text, at),
 });
 
 await journal.start();
-claude.start();
+agents.start();
 const bridge = await startServer(
-  { token: config.token, store, prompts, spotifyAuth, spotify, claude, journal, timeline },
+  { token: config.token, store, prompts, spotifyAuth, spotify, agents, journal, timeline },
   config.port,
 );
 
@@ -65,6 +75,7 @@ console.log(`G2 Deck bridge listening on ${local}`);
 console.log(`  config   ${dir}`);
 console.log(`  journal  ${config.journal.dir}`);
 console.log(`  token    ${config.token}`);
+console.log(`  agents   ${useOrca ? 'Orca' : 'Claude Code hooks'}`);
 if (!spotifyAuth.configured) {
   console.log('  spotify  not configured (set SPOTIFY_CLIENT_ID)');
 } else if (!spotifyAuth.connected) {
@@ -75,7 +86,7 @@ let stopping = false;
 async function shutdown(): Promise<void> {
   if (stopping) return;
   stopping = true;
-  claude.stop();
+  agents.stop();
   await journal.stop();
   await bridge.close();
   process.exit(0);

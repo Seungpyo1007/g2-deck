@@ -5,13 +5,13 @@ the sections you do not need.
 
 ## 1. Prerequisites
 
-| Tool                         | Needed for                   | Install (macOS)                            |
-| ---------------------------- | ---------------------------- | ------------------------------------------ |
-| Node.js 22.13+               | everything                   | `brew install node`                        |
-| Tailscale (computer + phone) | phone to bridge connection   | <https://tailscale.com/download>           |
-| tmux                         | sending input to Claude Code | `brew install tmux`                        |
-| whisper.cpp, ffmpeg          | journal                      | `brew install whisper-cpp ffmpeg`          |
-| Even Hub developer account   | loading the app              | sign in at <https://hub.evenrealities.com> |
+| Tool                         | Needed for                 | Install (macOS)                            |
+| ---------------------------- | -------------------------- | ------------------------------------------ |
+| Node.js 22.13+               | everything                 | `brew install node`                        |
+| Tailscale (computer + phone) | phone to bridge connection | <https://tailscale.com/download>           |
+| Orca, or tmux                | sending prompts to agents  | Orca app, or `brew install tmux`           |
+| whisper.cpp, ffmpeg          | journal                    | `brew install whisper-cpp ffmpeg`          |
+| Even Hub developer account   | loading the app            | sign in at <https://hub.evenrealities.com> |
 
 ```sh
 npm install
@@ -44,6 +44,8 @@ Settings you can change in `config.json`:
 | `port`                 | `8787`                                             | Local port                               |
 | `spotifyClientId`      | empty                                              | Or set `SPOTIFY_CLIENT_ID`               |
 | `tmuxBin`              | detected                                           | Path to tmux                             |
+| `agents.source`        | `auto`                                             | `auto`, `orca` or `hooks` (section 5)    |
+| `agents.orcaBin`       | `orca`                                             | Orca command                             |
 | `journal.dir`          | `~/G2Deck/journal`                                 | Where recordings are stored              |
 | `journal.language`     | `auto`                                             | Speech language, e.g. `ko` or `en`       |
 | `journal.whisperBin`   | `whisper-cli`                                      | whisper.cpp command                      |
@@ -99,10 +101,24 @@ Playback control requires Spotify Premium.
 
 Volume can only be changed on devices that allow it; phones playing through Spotify usually do not.
 
-## 5. Claude Code
+## 5. Agents
 
-The bridge learns about sessions from Claude Code hooks and types into them through tmux, so run
-`claude` inside a tmux session.
+The bridge needs to know which agent sessions are running and how to type into them. There are two
+sources; `agents.source` in `config.json` picks one (`auto`, `orca` or `hooks`).
+
+### Orca (default when Orca is running)
+
+Nothing to set up. If the Orca app is running when the bridge starts, the bridge lists every agent
+Orca runs in an open terminal (Claude Code, Codex and others) and types prompts into them with the
+`orca` command line. The bridge log shows `agents   Orca`.
+
+If `orca` is not on the PATH of the shell that starts the bridge, set `agents.orcaBin` to its full
+path.
+
+### Claude Code hooks
+
+Without Orca, the bridge learns about sessions from Claude Code hooks and types into them through
+tmux, so run `claude` inside a tmux session. Set `agents.source` to `hooks` to force this mode.
 
 Add the hook to `~/.claude/settings.json`, replacing the path with the location of this
 repository (merge with any hooks you already have):
@@ -174,16 +190,12 @@ repository (merge with any hooks you already have):
 
 The hooks only observe; they run in the background and never block or change what Claude Code does.
 
-Start a session and it appears on the glasses:
+### Prompts
 
-```sh
-tmux new -s work
-claude
-```
-
-Prompts are edited on the phone page (or in `~/.config/g2-deck/prompts.json`). A prompt is typed
-into the session exactly as written and submitted with Enter, so treat prompts as commands you are
-willing to run without looking at the terminal.
+Prompts are edited on the phone page (or in `~/.config/g2-deck/prompts.json`). They are the first
+items on the glasses' Home screen. A prompt is typed into the target session exactly as written and
+submitted with Enter, so treat prompts as commands you are willing to run without looking at the
+terminal. The target session is shown in the `AGENT` row; change it with `Switch target`.
 
 ## 6. Steps
 
@@ -251,7 +263,7 @@ Storage layout:
 | ------------------------------------- | -------------------------------------------------------------------- |
 | Phone page says Offline               | `/health` from the phone browser; Tailscale connected on both ends   |
 | Works in dev, not in the packaged app | `BRIDGE_ORIGIN` matched your Tailscale origin when you ran `pack`    |
-| Session shows "Not in tmux"           | Start `claude` inside tmux                                           |
-| Prompt goes to the wrong session      | Open the session from the Claude screen instead of Prompts           |
+| Session shows "View only"             | Run the agent in Orca, or `claude` inside tmux                       |
+| Prompt goes to the wrong session      | Check the `AGENT` row and use `Switch target`                        |
 | No transcripts                        | Bridge log: is `whisper-cli` on the PATH and the model file present? |
 | Spotify commands fail                 | Premium account; an active device; log in again from the bridge link |

@@ -209,8 +209,8 @@ export class PhoneUi {
           'p',
           { class: 'note' },
           state.sessions.length === 0
-            ? 'Claude: no sessions'
-            : `Claude: ${state.sessions.map((s) => `${s.project} (${s.status})`).join(', ')}`,
+            ? 'Agents: no sessions'
+            : `Agents: ${state.sessions.map((s) => `${s.project} (${s.status})`).join(', ')}`,
         ),
     );
   }
@@ -236,7 +236,7 @@ export class PhoneUi {
           oninput: (event) =>
             edit((list) => (list[index]!.label = (event.target as HTMLInputElement).value)),
         }),
-        h('label', {}, 'Text sent to Claude Code'),
+        h('label', {}, 'Text sent to the agent'),
         h(
           'textarea',
           {

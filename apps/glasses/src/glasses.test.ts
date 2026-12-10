@@ -4,11 +4,13 @@ import { emptyState, encodeAudioChunk, type AudioChunk, type State } from '@g2-d
 import { MemoryBacklog } from './recorder/backlog.ts';
 import { Framer } from './recorder/framer.ts';
 import { Uploader } from './recorder/uploader.ts';
-import { claudeLine, musicLine } from './screens/home.ts';
+import { CursorMenu } from './screens/cursor.ts';
+import { deckInfo, deckItems, homeScreen } from './screens/home.ts';
+import { fit } from './screens/target.ts';
 import { readerScreen } from './screens/reader.ts';
 import { sessionScreen } from './screens/session.ts';
 import { DuplicateFilter, normalizeInput } from './sdk/input.ts';
-import { clipBytes, planRender, type Page } from './sdk/page.ts';
+import { clipBytes, planRender, structureKey, type Page } from './sdk/page.ts';
 import type { Nav, View } from './view.ts';
 import { DistanceMeter, haversine } from './walk.ts';
 
@@ -201,6 +203,7 @@ describe('screens', () => {
     },
     recorder: 'off',
     flash,
+    targetId: null,
     now: 0,
   });
   const nav = () => {
@@ -209,69 +212,159 @@ describe('screens', () => {
       push: (screen: unknown) => calls.push(['push', screen]),
       pop: () => calls.push(['pop']),
       flash: () => undefined,
+      refresh: () => calls.push(['refresh']),
       send: async (command: unknown) => void calls.push(['send', command]),
     } as unknown as Nav;
     return { fake, calls };
   };
 
-  it('summarises music and sessions for Home', () => {
+  const session = (id: string, status: 'idle' | 'working' | 'waiting', updatedAt: number) => ({
+    id,
+    agent: 'claude',
+    project: id === 'a' ? 'shop' : 'api',
+    cwd: `/${id}`,
+    status,
+    detail: status === 'waiting' ? 'Allow Bash: npm test?' : 'Edit cart.ts',
+    controllable: true,
+    updatedAt,
+  });
+
+  const text = (page: Page, name: string) =>
+    page.texts.find((item) => item.name === name)?.content ?? '';
+
+  it('puts prompts first on the deck and sends them to the target', () => {
     const state = emptyState();
-    expect(musicLine(state)).toBe('Spotify not connected');
-    state.spotify = { connected: true, track: null, device: null, updatedAt: 0 };
-    expect(musicLine(state)).toBe('Nothing playing');
-    state.sessions = [
-      {
-        id: 'a',
-        project: 'shop',
-        cwd: '/shop',
-        status: 'waiting',
-        detail: '',
-        controllable: true,
-        updatedAt: 2,
-      },
-      {
-        id: 'b',
-        project: 'api',
-        cwd: '/api',
-        status: 'working',
-        detail: '',
-        controllable: true,
-        updatedAt: 1,
-      },
-    ];
-    expect(claudeLine(state)).toBe('Claude: 1 waiting, 1 working\n   ! shop needs you');
+    state.prompts = [{ id: 'p1', label: 'Continue', text: 'Continue.' }];
+    state.sessions = [session('a', 'working', 2), session('b', 'idle', 1)];
+    const items = deckItems(view(state));
+    expect(items.map((item) => item.label)).toEqual([
+      'Continue',
+      'Switch target',
+      'Play / Pause',
+      'Next track',
+      'More',
+    ]);
+    expect(items[0]?.action).toEqual({ kind: 'agent.prompt', promptId: 'p1', sessionId: 'a' });
+    expect(deckInfo(view(state))).toMatchObject({
+      title: 'shop · working',
+      detail: 'Edit cart.ts',
+    });
+
+    const pinned = { ...view(state), targetId: 'b' };
+    expect(deckItems(pinned)[0]?.action).toMatchObject({ sessionId: 'b' });
+    expect(deckInfo(pinned).title).toBe('api · idle');
+    expect(deckInfo(view(state, 'Sent to shop')).detail).toBe('Sent to shop');
+  });
+
+  it('adds Approve and Deny above the prompts while any session waits', () => {
+    const state = emptyState();
+    state.prompts = [{ id: 'p1', label: 'Continue', text: 'Continue.' }];
+    state.sessions = [session('a', 'working', 2), session('b', 'waiting', 1)];
+    const items = deckItems(view(state));
+    expect(items.slice(0, 3).map((item) => item.label)).toEqual(['Approve', 'Deny', 'Continue']);
+    expect(items[0]?.action).toEqual({
+      kind: 'agent.respond',
+      sessionId: 'b',
+      decision: 'approve',
+    });
+    // Prompts still go to the target, not to the session that is asking.
+    expect(items[2]?.action).toMatchObject({ sessionId: 'a' });
+    expect(deckInfo(view(state))).toMatchObject({
+      title: '! api needs you',
+      detail: 'Allow Bash: npm test?',
+    });
+  });
+
+  it('draws the deck without a firmware list and never moves the cursor by itself', () => {
+    const state = emptyState();
+    state.prompts = [{ id: 'p1', label: 'Continue', text: 'Continue.' }];
+    state.sessions = [session('a', 'working', 2)];
+    const screen = homeScreen();
+    const { fake, calls } = nav();
+
+    const idle = screen.render(view(state));
+    expect(idle.list).toBeUndefined();
+    expect(idle.capture).toBe('input');
+    expect(text(idle, 'cursor').split('\n')[0]).toBe('>');
+
+    // A question arrives: the page keeps its structure and the cursor stays on the prompt.
+    state.sessions[0]!.status = 'waiting';
+    const asking = screen.render(view(state));
+    expect(structureKey(asking)).toBe(structureKey(idle));
+    expect(text(asking, 'menu').split('\n').slice(0, 3)).toEqual(['Approve', 'Deny', 'Continue']);
+    expect(text(asking, 'cursor').split('\n')[2]).toBe('>');
+    screen.onInput({ kind: 'tap' }, fake);
+    expect(calls.at(-1)).toEqual([
+      'send',
+      { kind: 'agent.prompt', promptId: 'p1', sessionId: 'a' },
+    ]);
+
+    screen.onInput({ kind: 'top' }, fake);
+    screen.onInput({ kind: 'top' }, fake);
+    screen.onInput({ kind: 'tap' }, fake);
+    expect(calls.at(-1)).toEqual([
+      'send',
+      { kind: 'agent.respond', sessionId: 'a', decision: 'approve' },
+    ]);
+  });
+
+  it('wraps the cursor and scrolls a menu longer than the screen', () => {
+    const menu = new CursorMenu<number>(3);
+    menu.set([0, 1, 2, 3, 4].map((n) => ({ key: `k${n}`, label: `Item ${n}`, action: n })));
+    expect(menu.text()).toEqual({ marks: '>\n\nv', labels: 'Item 0\nItem 1\nItem 2' });
+    menu.move(-1);
+    expect(menu.selected()).toBe(4);
+    expect(menu.text()).toEqual({ marks: '^\n\n>', labels: 'Item 2\nItem 3\nItem 4' });
+    menu.move(1);
+    expect(menu.selected()).toBe(0);
+    expect(menu.input({ kind: 'bottom' })).toBe('moved');
+    expect(menu.input({ kind: 'tap' })).toEqual({ action: 1 });
+    expect(menu.input({ kind: 'doubleTap' })).toBeNull();
+
+    // The cursor follows its item when items are added in front, and clamps when it is removed.
+    menu.set([9, 0, 1].map((n) => ({ key: `k${n}`, label: `Item ${n}`, action: n })));
+    expect(menu.selected()).toBe(1);
+    menu.set([{ key: 'k9', label: 'Item 9', action: 9 }]);
+    expect(menu.selected()).toBe(9);
+    menu.set([]);
+    expect(menu.selected()).toBeUndefined();
+    expect(menu.input({ kind: 'tap' })).toBeNull();
+  });
+
+  it('shows setup instructions without a bridge and fits wide text', () => {
+    const unconfigured = { ...view(emptyState()), link: 'unconfigured' as const };
+    expect(deckItems(unconfigured).map((item) => item.action)).toEqual(['more']);
+    expect(deckInfo(unconfigured).title).toBe('Welcome to G2 Deck');
+    expect(fit('hello world', 20)).toBe('hello world');
+    expect(fit('hello world', 8)).toBe('hello wo…');
+    expect(fit('안녕하세요 반갑습니다', 10)).toBe('안녕하세요…');
   });
 
   it('offers approval only while a session waits, and maps taps to commands', () => {
     const state = emptyState();
     state.prompts = [{ id: 'p1', label: 'Continue', text: 'Continue.' }];
-    state.sessions = [
-      {
-        id: 'a',
-        project: 'shop',
-        cwd: '/shop',
-        status: 'waiting',
-        detail: 'Allow Bash?',
-        controllable: true,
-        updatedAt: 1,
-      },
-    ];
+    state.sessions = [session('a', 'waiting', 1)];
     const screen = sessionScreen(null);
-    expect(screen.render(view(state)).list?.items).toEqual(['Approve', 'Deny', '1. Continue']);
+    expect(text(screen.render(view(state)), 'menu')).toBe('Approve\nDeny\nContinue');
     const { fake, calls } = nav();
-    screen.onInput({ kind: 'tap', index: 2 }, fake);
-    expect(calls).toEqual([['send', { kind: 'claude.prompt', promptId: 'p1', sessionId: 'a' }]]);
-
-    state.sessions[0]!.status = 'idle';
-    expect(screen.render(view(state)).list?.items).toEqual(['1. Continue']);
+    screen.onInput({ kind: 'bottom' }, fake);
+    screen.onInput({ kind: 'bottom' }, fake);
     screen.onInput({ kind: 'tap' }, fake);
     expect(calls.at(-1)).toEqual([
       'send',
-      { kind: 'claude.prompt', promptId: 'p1', sessionId: 'a' },
+      { kind: 'agent.prompt', promptId: 'p1', sessionId: 'a' },
+    ]);
+
+    state.sessions[0]!.status = 'idle';
+    expect(text(screen.render(view(state)), 'menu')).toBe('Continue');
+    screen.onInput({ kind: 'tap' }, fake);
+    expect(calls.at(-1)).toEqual([
+      'send',
+      { kind: 'agent.prompt', promptId: 'p1', sessionId: 'a' },
     ]);
 
     state.sessions = [];
-    expect(screen.render(view(state)).list).toBeUndefined();
+    expect(screen.render(view(state)).texts).toHaveLength(1);
   });
 
   it('pages through the reader and leaves after the last page', () => {
