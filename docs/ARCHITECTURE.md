@@ -47,12 +47,16 @@ src/phone/           settings page rendered in the WebView DOM
 
 ### Rendering
 
-A screen is a pure function from app state to a `Page` description (text containers, an optional
-list, which container captures input). The renderer compares the new page with the one on the
-glasses:
+A screen turns app state into a `Page` description (text containers and which one captures
+input). Menus are text too: `screens/cursor.ts` keeps the cursor and the visible window, and the
+layouts in `screens/layout.ts` place a cursor column next to the labels. The renderer compares the
+new page with the one on the glasses:
 
 - same structure, different text -> `textContainerUpgrade` for each changed text container
-- different structure (containers or list items) -> `rebuildPageContainer`
+- different structure (containers) -> `rebuildPageContainer`
+
+A screen keeps the same containers in every state, so a rebuild happens only when moving between
+screens.
 
 All SDK calls go through one queue so they never overlap.
 
@@ -60,14 +64,15 @@ All SDK calls go through one queue so they never overlap.
 
 `sdk/input.ts` converts SDK events into a small set of app events (`tap`, `doubleTap`, `top`,
 `bottom`, `longPress`, `foreground`, `background`) and hides device quirks: a missing event type
-means tap, a missing list index means the first item, and duplicate events are dropped.
+means tap and duplicate events are dropped. `top` and `bottom` are swipes: the capturing container
+is empty, so every swipe reaches its boundary.
 
 ## Data flow examples
 
 **Tap `Next` on the glasses**
 
-1. Firmware reports a click on the list container with the selected item.
-2. `sdk/input` emits `tap` with the item index; the Music screen maps it to a `spotify` command.
+1. Firmware reports a click on the capturing container.
+2. `sdk/input` emits `tap`; the Music screen maps the item under its cursor to a `spotify` command.
 3. The connection sends the command; the bridge calls the Spotify Web API and refreshes playback.
 4. The store changes, a snapshot is broadcast, the renderer updates the track text in place.
 
