@@ -2,6 +2,7 @@ import type { Command, State } from '@g2-deck/protocol';
 import type { LinkStatus } from './net/connection.ts';
 import type { RecorderStatus } from './recorder/recorder.ts';
 import type { InputEvent } from './sdk/input.ts';
+import type { Power } from './screens/layout.ts';
 import type { Page } from './sdk/page.ts';
 import type { WalkSnapshot } from './walk.ts';
 
@@ -13,8 +14,8 @@ export interface View {
   recorder: RecorderStatus;
   /** Short-lived message, e.g. the outcome of a command. Empty when there is none. */
   flash: string;
-  /** Glasses battery in percent, when the glasses have reported it. */
-  battery: { level: number; charging: boolean } | null;
+  /** Battery of the glasses and the ring, for whichever has reported it. */
+  power: Power;
   /** Session that prompts are sent to, chosen by the wearer; null follows the most recent one. */
   targetId: string | null;
   now: number;

@@ -31,7 +31,9 @@ export class App implements Nav {
   private flashText = '';
   private flashTimer: ReturnType<typeof setTimeout> | undefined;
   private wearing: boolean | undefined;
-  private battery: View['battery'] = null;
+  private readonly power: View['power'] = { glasses: null, ring: null };
+  private glassesSn: string | undefined;
+  private readonly seenDevices = new Set<string>();
   private briefOffered = false;
   private targetId: string | null = null;
 
@@ -47,7 +49,11 @@ export class App implements Nav {
     bridge.onDeviceStatusChanged((status) => this.onDeviceStatus(status));
     void bridge
       .getDeviceInfo()
-      .then((info) => info?.isGlasses() && this.onDeviceStatus(info.status))
+      .then((info) => {
+        if (!info?.isGlasses()) return;
+        this.glassesSn = info.sn;
+        this.onDeviceStatus(info.status);
+      })
       .catch(() => undefined);
 
     // Keeps the clock, track position and walk timer moving.
@@ -97,7 +103,7 @@ export class App implements Nav {
       walk: walk.snapshot,
       recorder: recorder.status,
       flash: this.flashText,
-      battery: this.battery,
+      power: { ...this.power },
       targetId: this.targetId,
       now: Date.now(),
     };
@@ -176,11 +182,22 @@ export class App implements Nav {
   }
 
   private onDeviceStatus(status: DeviceStatus): void {
+    // Status updates carry a serial number; anything that is not the glasses is the ring.
+    const isRing = this.glassesSn !== undefined && status.sn !== '' && status.sn !== this.glassesSn;
+    if (!this.seenDevices.has(status.sn)) {
+      this.seenDevices.add(status.sn);
+      console.warn(
+        `[device] ${isRing ? 'ring' : 'glasses'} ..${status.sn.slice(-4)} battery=${status.batteryLevel}`,
+      );
+    }
     if (status.batteryLevel !== undefined) {
-      this.battery = { level: status.batteryLevel, charging: status.isCharging === true };
+      this.power[isRing ? 'ring' : 'glasses'] = {
+        level: status.batteryLevel,
+        charging: status.isCharging === true,
+      };
       this.draw();
     }
-    if (status.isWearing === undefined) return;
+    if (isRing || status.isWearing === undefined) return;
     this.wearing = status.isWearing;
     this.deps.recorder.setWearing(status.isWearing);
     this.offerBrief();

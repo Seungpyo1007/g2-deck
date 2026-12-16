@@ -99,6 +99,23 @@ describe('planRender', () => {
   });
 });
 
+describe('planRender with pictures', () => {
+  const page = (key: string): Page => ({
+    texts: [{ name: 'main', x: 0, y: 0, width: 576, height: 288, content: 'a' }],
+    images: [{ name: 'icons', x: 0, y: 0, width: 24, height: 24, key, draw: () => undefined }],
+    capture: 'main',
+  });
+
+  it('sends a picture after a rebuild and again only when its key changes', () => {
+    expect(planRender(null, page('a'))).toEqual([
+      { kind: 'rebuild' },
+      { kind: 'image', name: 'icons' },
+    ]);
+    expect(planRender(page('a'), page('a'))).toEqual([]);
+    expect(planRender(page('a'), page('b'))).toEqual([{ kind: 'image', name: 'icons' }]);
+  });
+});
+
 describe('Framer', () => {
   const loud = (ms: number) => {
     const pcm = new Uint8Array((ms / 1000) * 32000);
@@ -219,7 +236,7 @@ describe('screens', () => {
     },
     recorder: 'off',
     flash,
-    battery: null,
+    power: { glasses: null, ring: null },
     targetId: null,
     now: 0,
   });
@@ -258,22 +275,25 @@ describe('screens', () => {
       'Continue',
       'Change target',
       'Play / Pause',
-      'Next track',
       'More',
     ]);
     expect(items[0]?.action).toEqual({ kind: 'agent.prompt', promptId: 'p1', sessionId: 'a' });
     expect(deckInfo(view(state))).toMatchObject({
-      title: 'shop · working',
+      title: '● shop',
       detail: 'Edit cart.ts',
     });
 
     const pinned = { ...view(state), targetId: 'b' };
     expect(deckItems(pinned)[0]?.action).toMatchObject({ sessionId: 'b' });
-    expect(deckInfo(pinned).title).toBe('api · idle');
+    expect(deckInfo(pinned).title).toBe('○ api');
     expect(deckInfo(view(state, 'Sent to shop')).detail).toBe('Sent to shop');
-    expect(deckInfo(view(state)).clock).not.toContain('%');
-    const charging = { ...view(state), battery: { level: 86.4, charging: true } };
-    expect(deckInfo(charging).clock).toMatch(/^\d\d:\d\d  86%\+$/);
+    // Empty values take no row; the date is always last.
+    expect(deckInfo(view(state)).side).toHaveLength(1);
+    state.steps = { date: '1970-01-01', steps: 4321, updatedAt: 0 };
+    expect(deckInfo({ ...view(state), recorder: 'glasses' }).side.slice(0, 2)).toEqual([
+      { icon: 'steps', text: '4,321' },
+      { icon: 'mic', text: '0:00' },
+    ]);
   });
 
   it('adds Approve and Deny above the prompts while any session waits', () => {
@@ -290,7 +310,7 @@ describe('screens', () => {
     // Prompts still go to the target, not to the session that is asking.
     expect(items[2]?.action).toMatchObject({ sessionId: 'a' });
     expect(deckInfo(view(state))).toMatchObject({
-      title: '! api needs you',
+      title: '▲ api needs you',
       detail: 'Allow Bash: npm test?',
     });
   });
@@ -305,14 +325,15 @@ describe('screens', () => {
     const idle = screen.render(view(state));
     expect(idle.list).toBeUndefined();
     expect(idle.capture).toBe('input');
-    expect(text(idle, 'cursor').split('\n')[0]).toBe('>');
+    expect(text(idle, 'cursor').split('\n')[0]).toBe('▶');
+    expect(idle.images?.map((image) => image.name)).toEqual(['power', 'sideicons']);
 
     // A question arrives: the page keeps its structure and the cursor stays on the prompt.
     state.sessions[0]!.status = 'waiting';
     const asking = screen.render(view(state));
     expect(structureKey(asking)).toBe(structureKey(idle));
     expect(text(asking, 'menu').split('\n').slice(0, 3)).toEqual(['Approve', 'Deny', 'Continue']);
-    expect(text(asking, 'cursor').split('\n')[2]).toBe('>');
+    expect(text(asking, 'cursor').split('\n')[2]).toBe('▶');
     screen.onInput({ kind: 'tap' }, fake);
     expect(calls.at(-1)).toEqual([
       'send',
@@ -331,10 +352,10 @@ describe('screens', () => {
   it('wraps the cursor and scrolls a menu longer than the screen', () => {
     const menu = new CursorMenu<number>(3);
     menu.set([0, 1, 2, 3, 4].map((n) => ({ key: `k${n}`, label: `Item ${n}`, action: n })));
-    expect(menu.text()).toEqual({ marks: '>\n\nv', labels: 'Item 0\nItem 1\nItem 2' });
+    expect(menu.text()).toEqual({ marks: '▶\n\n▽', labels: 'Item 0\nItem 1\nItem 2' });
     menu.move(-1);
     expect(menu.selected()).toBe(4);
-    expect(menu.text()).toEqual({ marks: '^\n\n>', labels: 'Item 2\nItem 3\nItem 4' });
+    expect(menu.text()).toEqual({ marks: '△\n\n▶', labels: 'Item 2\nItem 3\nItem 4' });
     menu.move(1);
     expect(menu.selected()).toBe(0);
     expect(menu.input({ kind: 'bottom' })).toBe('moved');

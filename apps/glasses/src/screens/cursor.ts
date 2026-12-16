@@ -58,16 +58,16 @@ export class CursorMenu<A> {
   }
 
   /**
-   * The visible window as two columns of lines: cursor marks and labels. `^` and `v` mark rows
+   * The visible window as two columns of lines: cursor marks and labels. `△` and `▽` mark rows
    * that have more items beyond them.
    */
   text(): { marks: string; labels: string } {
     const visible = this.items.slice(this.offset, this.offset + this.rows);
     const more = this.offset + this.rows < this.items.length;
     const marks = visible.map((_, row) => {
-      if (this.offset + row === this.index) return '>';
-      if (row === 0 && this.offset > 0) return '^';
-      if (row === this.rows - 1 && more) return 'v';
+      if (this.offset + row === this.index) return '▶';
+      if (row === 0 && this.offset > 0) return '△';
+      if (row === this.rows - 1 && more) return '▽';
       return '';
     });
     return { marks: marks.join('\n'), labels: visible.map((item) => item.label).join('\n') };

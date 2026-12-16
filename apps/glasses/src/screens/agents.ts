@@ -5,11 +5,11 @@ import { lines, menuPage, menuRows, textPage } from './layout.ts';
 import { sessionScreen } from './session.ts';
 import { fit, resolveTarget } from './target.ts';
 
-const MARK: Record<AgentSession['status'], string> = { waiting: '!', working: '*', idle: '-' };
+const MARK: Record<AgentSession['status'], string> = { waiting: '▲', working: '●', idle: '○' };
 const HEAD_LINES = 1;
 
 function sessionLabel(session: AgentSession): string {
-  return `${MARK[session.status]} ${fit(session.project, 34)}  ${session.status}`;
+  return `${MARK[session.status]} ${fit(session.project, 40)}`;
 }
 
 /** Picks the session prompts go to, then returns. Busy sessions come first. */
