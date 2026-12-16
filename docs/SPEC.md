@@ -102,7 +102,8 @@ Long press reaches the app only when the system does not claim it for its own me
 
 **Home (root): the deck.** Everything is on one page, and sending a prompt takes one tap.
 
-- First line: clock, then the target session and its state.
+- First line: clock and the glasses battery (`+` while charging), then the target session and its
+  state.
 - Second line (dim): the session's latest activity. The outcome of the last action and connection
   problems appear here for a few seconds, in the line of sight.
 - The action menu on the left, up to seven rows. In order:
