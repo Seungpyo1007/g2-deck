@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { OsEventTypeList, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
 import { emptyState, encodeAudioChunk, type AudioChunk, type State } from '@g2-deck/protocol';
-import { MemoryBacklog } from './recorder/backlog.ts';
+import { FallbackBacklog, MemoryBacklog } from './recorder/backlog.ts';
 import { Framer } from './recorder/framer.ts';
 import { Uploader } from './recorder/uploader.ts';
 import { CursorMenu } from './screens/cursor.ts';
@@ -169,6 +169,22 @@ describe('Uploader', () => {
     expect(uploader.backlogSize).toBe(0);
     await uploader.push(frame(4));
     expect(sent).toEqual([1, 2, 3, 4]);
+  });
+});
+
+describe('FallbackBacklog', () => {
+  it('switches to the fallback when the primary store fails', async () => {
+    const broken = {
+      size: async () => 0,
+      add: async () => Promise.reject(new Error('no store')),
+      peek: async () => Promise.reject(new Error('no store')),
+      remove: async () => undefined,
+    };
+    const backlog = new FallbackBacklog(broken, new MemoryBacklog());
+    expect(await backlog.peek()).toBeNull();
+    await backlog.add(new Uint8Array([1, 2]));
+    expect(await backlog.size()).toBe(1);
+    expect((await backlog.peek())?.frame).toEqual(new Uint8Array([1, 2]));
   });
 });
 

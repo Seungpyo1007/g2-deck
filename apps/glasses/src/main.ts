@@ -3,7 +3,7 @@ import { App } from './app.ts';
 import { Connection } from './net/connection.ts';
 import { SettingsStore } from './net/settings.ts';
 import { PhoneUi } from './phone/ui.ts';
-import { IndexedDbBacklog, MemoryBacklog } from './recorder/backlog.ts';
+import { FallbackBacklog, IndexedDbBacklog, MemoryBacklog } from './recorder/backlog.ts';
 import { Recorder } from './recorder/recorder.ts';
 import { Uploader } from './recorder/uploader.ts';
 import { Renderer } from './sdk/renderer.ts';
@@ -34,7 +34,9 @@ connection.configure(settings.value.url, settings.value.token);
 phone.mount();
 
 const uploader = new Uploader(
-  'indexedDB' in globalThis ? new IndexedDbBacklog() : new MemoryBacklog(),
+  'indexedDB' in globalThis
+    ? new FallbackBacklog(new IndexedDbBacklog(), new MemoryBacklog())
+    : new MemoryBacklog(),
   (frame) => connection.sendBinary(frame),
 );
 recorder = new Recorder(bridge, uploader);
