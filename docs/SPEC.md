@@ -173,6 +173,8 @@ The WebView page shown in the Even app is the settings UI:
 
 - Bridge URL and access token, with connection status.
 - Recording on/off and microphone state.
+- A switch per agent session. Sessions switched off are not shown on the glasses at all; the
+  choice is stored on the phone by session name, so it survives restarts of the agent.
 - Prompt editor (1-6 prompts: label and text).
 - Spotify connection status.
 - Journal browser: days, timeline entries, audio playback, summary.
