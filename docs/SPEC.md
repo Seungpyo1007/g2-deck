@@ -108,7 +108,8 @@ Long press reaches the app only when the system does not claim it for its own me
 - The action menu on the left, up to seven rows. In order:
   1. `Approve` and `Deny`, only while a session waits for an answer.
   2. The fixed prompts. A tap sends the prompt to the target session.
-  3. `Switch target`, when more than one session takes input.
+  3. `Change target`, when more than one session takes input. It opens a menu of the sessions,
+     busy ones first, starting on the current target; a tap picks one and returns.
   4. `Play / Pause`, `Next track`.
   5. `More`, which opens the detail screens.
 - Ambient values (dim) beside the menu: track and artist, steps or the running walk, recorder
@@ -276,7 +277,9 @@ A session is one coding agent running in a terminal. Each has an agent name (`cl
 
 With `orca` as the source, hook events are accepted and ignored so sessions are not listed twice.
 Orca reports `blocked` and `waiting`; both map to `waiting`. Sleeping agents (no open terminal) are
-not listed.
+not listed, and neither are sessions that have been idle for more than `agents.idleHours` (default
+24; 0 lists all). A session is named `<repository>/<workspace>`, or just the repository when both
+are the same.
 
 With `hooks`, a session is removed when it ends or when its tmux pane no longer exists.
 
