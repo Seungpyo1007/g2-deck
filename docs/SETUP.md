@@ -46,6 +46,7 @@ Settings you can change in `config.json`:
 | `tmuxBin`              | detected                                           | Path to tmux                             |
 | `agents.source`        | `auto`                                             | `auto`, `orca` or `hooks` (section 5)    |
 | `agents.orcaBin`       | `orca`                                             | Orca command                             |
+| `agents.idleHours`     | `24`                                               | Hide Orca sessions idle longer (0 = all) |
 | `journal.dir`          | `~/G2Deck/journal`                                 | Where recordings are stored              |
 | `journal.language`     | `auto`                                             | Speech language, e.g. `ko` or `en`       |
 | `journal.whisperBin`   | `whisper-cli`                                      | whisper.cpp command                      |
@@ -195,7 +196,7 @@ The hooks only observe; they run in the background and never block or change wha
 Prompts are edited on the phone page (or in `~/.config/g2-deck/prompts.json`). They are the first
 items on the glasses' Home screen. A prompt is typed into the target session exactly as written and
 submitted with Enter, so treat prompts as commands you are willing to run without looking at the
-terminal. The target session is shown in the `AGENT` row; change it with `Switch target`.
+terminal. The target session is shown in the first line of Home; change it with `Change target`.
 
 ## 6. Steps
 
@@ -264,6 +265,6 @@ Storage layout:
 | Phone page says Offline               | `/health` from the phone browser; Tailscale connected on both ends   |
 | Works in dev, not in the packaged app | `BRIDGE_ORIGIN` matched your Tailscale origin when you ran `pack`    |
 | Session shows "View only"             | Run the agent in Orca, or `claude` inside tmux                       |
-| Prompt goes to the wrong session      | Check the `AGENT` row and use `Switch target`                        |
+| Prompt goes to the wrong session      | Check the first line of Home and use `Change target`                 |
 | No transcripts                        | Bridge log: is `whisper-cli` on the PATH and the model file present? |
 | Spotify commands fail                 | Premium account; an active device; log in again from the bridge link |
