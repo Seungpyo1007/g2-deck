@@ -54,6 +54,8 @@ new page with the one on the glasses:
 
 - same structure, different text -> `textContainerUpgrade` for each changed text container
 - different structure (containers) -> `rebuildPageContainer`
+- a picture whose `key` changed, or any picture after a rebuild -> draw it (`sdk/icons.ts`) and
+  send it with `updateImageRawData`
 
 A screen keeps the same containers in every state, so a rebuild happens only when moving between
 screens.
