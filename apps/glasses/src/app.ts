@@ -31,6 +31,7 @@ export class App implements Nav {
   private flashText = '';
   private flashTimer: ReturnType<typeof setTimeout> | undefined;
   private wearing: boolean | undefined;
+  private battery: View['battery'] = null;
   private briefOffered = false;
   private targetId: string | null = null;
 
@@ -96,6 +97,7 @@ export class App implements Nav {
       walk: walk.snapshot,
       recorder: recorder.status,
       flash: this.flashText,
+      battery: this.battery,
       targetId: this.targetId,
       now: Date.now(),
     };
@@ -174,6 +176,10 @@ export class App implements Nav {
   }
 
   private onDeviceStatus(status: DeviceStatus): void {
+    if (status.batteryLevel !== undefined) {
+      this.battery = { level: status.batteryLevel, charging: status.isCharging === true };
+      this.draw();
+    }
     if (status.isWearing === undefined) return;
     this.wearing = status.isWearing;
     this.deps.recorder.setWearing(status.isWearing);

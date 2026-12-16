@@ -7,7 +7,7 @@ import { menuScreen } from './menu.ts';
 import { fit, resolveTarget, waitingSession } from './target.ts';
 
 /** Display widths, in the units of `fit`. */
-const TITLE_UNITS = 38;
+const TITLE_UNITS = 32;
 const DETAIL_UNITS = 46;
 const ITEM_UNITS = 24;
 const SIDE_UNITS = 19;
@@ -112,7 +112,10 @@ export function deckItems(view: View): MenuItem<Action>[] {
 
 /** Everything on the deck except the menu. */
 export function deckInfo(view: View): Omit<DeckContent, 'menu'> {
-  const time = clock(view.now);
+  const battery = view.battery
+    ? `  ${Math.round(view.battery.level)}%${view.battery.charging ? '+' : ''}`
+    : '';
+  const time = `${clock(view.now)}${battery}`;
   if (view.link === 'unconfigured') {
     return {
       clock: time,

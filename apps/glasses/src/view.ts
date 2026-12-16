@@ -13,6 +13,8 @@ export interface View {
   recorder: RecorderStatus;
   /** Short-lived message, e.g. the outcome of a command. Empty when there is none. */
   flash: string;
+  /** Glasses battery in percent, when the glasses have reported it. */
+  battery: { level: number; charging: boolean } | null;
   /** Session that prompts are sent to, chosen by the wearer; null follows the most recent one. */
   targetId: string | null;
   now: number;

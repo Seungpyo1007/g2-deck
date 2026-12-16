@@ -91,7 +91,7 @@ export interface DeckContent {
   side: string;
 }
 
-const DECK = { clockWidth: 84, menuWidth: 330 } as const;
+const DECK = { clockWidth: 150, menuWidth: 330 } as const;
 const DECK_TOP = linesHeight(1) * 2;
 
 /** Menu rows on the deck. */

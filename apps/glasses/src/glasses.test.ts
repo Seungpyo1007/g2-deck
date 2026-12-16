@@ -219,6 +219,7 @@ describe('screens', () => {
     },
     recorder: 'off',
     flash,
+    battery: null,
     targetId: null,
     now: 0,
   });
@@ -270,6 +271,9 @@ describe('screens', () => {
     expect(deckItems(pinned)[0]?.action).toMatchObject({ sessionId: 'b' });
     expect(deckInfo(pinned).title).toBe('api · idle');
     expect(deckInfo(view(state, 'Sent to shop')).detail).toBe('Sent to shop');
+    expect(deckInfo(view(state)).clock).not.toContain('%');
+    const charging = { ...view(state), battery: { level: 86.4, charging: true } };
+    expect(deckInfo(charging).clock).toMatch(/^\d\d:\d\d  86%\+$/);
   });
 
   it('adds Approve and Deny above the prompts while any session waits', () => {
