@@ -1,9 +1,10 @@
 import { formatDuration, localDate, type Command } from '@g2-deck/protocol';
-import type { Nav, Screen, View } from '../view.ts';
+import type { Screen, View } from '../view.ts';
+import { targetScreen } from './agents.ts';
 import { CursorMenu, type MenuItem } from './cursor.ts';
 import { DECK_ROWS, clock, deckPage, lines, type DeckContent } from './layout.ts';
 import { menuScreen } from './menu.ts';
-import { fit, nextTarget, resolveTarget, waitingSession } from './target.ts';
+import { fit, resolveTarget, waitingSession } from './target.ts';
 
 /** Display widths, in the units of `fit`. */
 const TITLE_UNITS = 38;
@@ -100,7 +101,7 @@ export function deckItems(view: View): MenuItem<Action>[] {
       });
     }
     if (view.remote.sessions.filter((session) => session.controllable).length > 1) {
-      add('switch', 'Switch target', 'switch');
+      add('switch', 'Change target', 'switch');
     }
     add('toggle', 'Play / Pause', { kind: 'spotify', action: 'toggle' });
     add('next', 'Next track', { kind: 'spotify', action: 'next' });
@@ -146,14 +147,6 @@ export function deckInfo(view: View): Omit<DeckContent, 'menu'> {
   };
 }
 
-function switchTarget(nav: Nav): void {
-  const view = nav.view();
-  const next = nextTarget(view.remote, view.targetId);
-  if (!next) return nav.flash('No other session');
-  nav.setTarget(next.id);
-  nav.flash(`Target: ${next.project}`);
-}
-
 /** Home: the deck. Everything at a glance, with prompts one tap away. */
 export function homeScreen(): Screen {
   const menu = new CursorMenu<Action>(DECK_ROWS);
@@ -174,7 +167,7 @@ export function homeScreen(): Screen {
       if (hit === 'moved') return nav.refresh();
       if (!hit) return;
       if (hit.action === 'more') return nav.push(menuScreen());
-      if (hit.action === 'switch') return switchTarget(nav);
+      if (hit.action === 'switch') return nav.push(targetScreen());
       void nav.send(hit.action);
     },
   };

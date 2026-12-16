@@ -255,7 +255,7 @@ describe('screens', () => {
     const items = deckItems(view(state));
     expect(items.map((item) => item.label)).toEqual([
       'Continue',
-      'Switch target',
+      'Change target',
       'Play / Pause',
       'Next track',
       'More',

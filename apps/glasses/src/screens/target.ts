@@ -16,15 +16,6 @@ export function waitingSession(remote: State, targetId: string | null): AgentSes
   return remote.sessions.find((session) => session.status === 'waiting' && session.controllable);
 }
 
-/** The session after the current target, for cycling through sessions that take input. */
-export function nextTarget(remote: State, targetId: string | null): AgentSession | undefined {
-  const candidates = remote.sessions.filter((session) => session.controllable);
-  if (candidates.length === 0) return undefined;
-  const current = resolveTarget(remote, targetId);
-  const index = candidates.findIndex((session) => session.id === current?.id);
-  return candidates[(index + 1) % candidates.length];
-}
-
 /**
  * Shortens text to a display width, counting wide characters (Hangul, CJK) as two, so a line
  * stays on one row in the proportional firmware font.
