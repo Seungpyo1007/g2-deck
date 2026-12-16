@@ -58,8 +58,9 @@ These come from the Even Hub SDK (0.0.16) and shape the design.
 - The firmware list container moves its own selection, but it cannot be styled or updated in
   place: changing an item rebuilds the page (visible flicker) and resets the selection. Text can
   be updated in place without flicker.
-- An image container is at most 288 x 144, and a full-canvas refresh takes about 0.8 s, so images
-  are not used for the interface.
+- An image container is at most 288 x 144 (four per page), and a full-canvas refresh takes about
+  0.8 s, so images are used only for small icons that rarely change.
+- The firmware font has no emoji. It does have block, arrow and shape glyphs (`▶ △ ▽ ● ○ ▲`).
 - Double tap on the root page must open the system exit dialog (`shutDownPageContainer(1)`).
 - The SDK has no step counter and no speech-to-text. It provides phone GPS and raw microphone PCM
   (16 kHz, 16-bit, mono) from the glasses or the phone.
@@ -72,7 +73,7 @@ These come from the Even Hub SDK (0.0.16) and shape the design.
 ### 4.1 Menus and input
 
 Menus are drawn by the app as text; the firmware list container is not used. A menu is two text
-containers side by side: a narrow one holding the cursor (`>`) and one holding the labels. Input
+containers side by side: a narrow one holding the cursor (`▶`) and one holding the labels. Input
 is captured by an empty full-screen text container behind everything else. Because it has nothing
 to scroll, every swipe hits its boundary at once and is reported, so one swipe moves the cursor
 one item. **[verify on device]**
@@ -84,7 +85,7 @@ This is what the design gains over the firmware list:
   and never flicker while they are open.
 - The cursor belongs to the app. It stays on the same item when items appear or disappear around
   it, and it wraps from the last item to the first and back.
-- A menu longer than the screen scrolls with the cursor; `^` and `v` in the cursor column mark
+- A menu longer than the screen scrolls with the cursor; `△` and `▽` in the cursor column mark
   that there is more above or below.
 
 The map is identical for the ring and the temple touchpads.
@@ -102,22 +103,26 @@ Long press reaches the app only when the system does not claim it for its own me
 
 **Home (root): the deck.** Everything is on one page, and sending a prompt takes one tap.
 
-- First line: clock and the glasses battery (`+` while charging), then the target session and its
-  state.
-- Second line (dim): the session's latest activity. The outcome of the last action and connection
+- First line: clock on the left; on the right the battery of the glasses and of the ring, each as
+  a device icon, a battery gauge and the percentage (`+` while charging). A device appears once it
+  has reported its battery.
+- Second line: the target session, prefixed with its state mark (`●` working, `○` idle, `▲`
+  waiting).
+- Third line (dim): the session's latest activity. The outcome of the last action and connection
   problems appear here for a few seconds, in the line of sight.
-- The action menu on the left, up to seven rows. In order:
+- The action menu on the left, six rows. In order:
   1. `Approve` and `Deny`, only while a session waits for an answer.
   2. The fixed prompts. A tap sends the prompt to the target session.
   3. `Change target`, when more than one session takes input. It opens a menu of the sessions,
      busy ones first, starting on the current target; a tap picks one and returns.
-  4. `Play / Pause`, `Next track`.
+  4. `Play / Pause`.
   5. `More`, which opens the detail screens.
-- Ambient values (dim) beside the menu: track and artist, steps or the running walk, recorder
-  state and speech recorded today, date. Empty values are left out rather than labelled.
+- Ambient values (dim) beside the menu, each marked by an icon instead of a label: track and
+  artist (note), steps or the running walk (footprints), speech recorded today (microphone), and
+  the date. A value that is empty takes no row.
 
 The cursor starts on the first prompt. While a session waits, the first line reads
-`! <workspace> needs you` and the second line shows what it asks. The cursor does not move to
+`▲ <workspace> needs you` and the second line shows what it asks. The cursor does not move to
 `Approve` by itself, so a tap that was already on its way never becomes an approval; `Approve` is
 directly above the prompts.
 
@@ -163,7 +168,16 @@ The glasses never show a blank page. Without bridge settings Home shows setup in
 disconnected it shows `Bridge offline` and keeps the last known values. Walk's GPS tracking works
 without the bridge.
 
-### 4.5 Text
+### 4.5 Icons
+
+Icons are pixel art in a 24 x 24 box with strokes of at least 2 px, drawn by the app on a canvas,
+reduced to lit / unlit pixels and sent to an image container. A picture is sent again only when
+what it shows changes (for example a battery percentage), and after a page rebuild.
+
+The ring's battery comes from device status updates whose serial number is not the glasses'.
+**[verify on device]**
+
+### 4.6 Text
 
 Text outside the firmware font is dropped by the glasses. Whether Hangul renders is
 **[verify on device]**; if it does not, titles are drawn into an image container as a fallback.
