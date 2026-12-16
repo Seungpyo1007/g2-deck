@@ -5,7 +5,7 @@ import type { SettingsStore } from './net/settings.ts';
 import type { Recorder } from './recorder/recorder.ts';
 import { homeScreen } from './screens/home.ts';
 import { readerScreen } from './screens/reader.ts';
-import { resolveTarget } from './screens/target.ts';
+import { resolveTarget, withoutHidden } from './screens/target.ts';
 import { DuplicateFilter, normalizeInput } from './sdk/input.ts';
 import type { Renderer } from './sdk/renderer.ts';
 import type { Nav, Screen, View } from './view.ts';
@@ -92,13 +92,25 @@ export class App implements Nav {
     const { connection, walk, recorder } = this.deps;
     return {
       link: connection.status,
-      remote: connection.state ?? emptyState(),
+      remote: this.remote(),
       walk: walk.snapshot,
       recorder: recorder.status,
       flash: this.flashText,
       targetId: this.targetId,
       now: Date.now(),
     };
+  }
+
+  /** Called when settings that affect the glasses changed on the phone. */
+  settingsChanged(): void {
+    this.onRemoteChange();
+  }
+
+  private remote() {
+    return withoutHidden(
+      this.deps.connection.state ?? emptyState(),
+      this.deps.settings.value.hidden,
+    );
   }
 
   setTarget(sessionId: string): void {
@@ -169,7 +181,7 @@ export class App implements Nav {
   }
 
   private onRemoteChange(): void {
-    const state = this.deps.connection.state;
+    const state = this.deps.connection.state && this.remote();
     if (state) this.deps.recorder.setPaused(state.journal.paused);
     // The target is fixed once chosen, so a prompt never lands in whichever session happened to
     // report last. It changes only when the wearer switches it or the session goes away.

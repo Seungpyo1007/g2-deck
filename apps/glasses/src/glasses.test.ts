@@ -6,7 +6,7 @@ import { Framer } from './recorder/framer.ts';
 import { Uploader } from './recorder/uploader.ts';
 import { CursorMenu } from './screens/cursor.ts';
 import { deckInfo, deckItems, homeScreen } from './screens/home.ts';
-import { fit } from './screens/target.ts';
+import { fit, withoutHidden } from './screens/target.ts';
 import { readerScreen } from './screens/reader.ts';
 import { sessionScreen } from './screens/session.ts';
 import { DuplicateFilter, normalizeInput } from './sdk/input.ts';
@@ -345,6 +345,13 @@ describe('screens', () => {
     menu.set([]);
     expect(menu.selected()).toBeUndefined();
     expect(menu.input({ kind: 'tap' })).toBeNull();
+  });
+
+  it('leaves out sessions hidden on the phone', () => {
+    const state = emptyState();
+    state.sessions = [session('a', 'working', 2), session('b', 'waiting', 1)];
+    expect(withoutHidden(state, [])).toBe(state);
+    expect(withoutHidden(state, ['api']).sessions.map((s) => s.id)).toEqual(['a']);
   });
 
   it('shows setup instructions without a bridge and fits wide text', () => {

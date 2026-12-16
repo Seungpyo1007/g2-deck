@@ -1,5 +1,11 @@
 import type { AgentSession, State } from '@g2-deck/protocol';
 
+/** The state with the sessions the wearer hid on the phone taken out. */
+export function withoutHidden(remote: State, hidden: string[]): State {
+  if (hidden.length === 0) return remote;
+  return { ...remote, sessions: remote.sessions.filter((s) => !hidden.includes(s.project)) };
+}
+
 /**
  * The session prompts go to: the one the wearer picked while it still exists, otherwise the most
  * recently active session that takes input.

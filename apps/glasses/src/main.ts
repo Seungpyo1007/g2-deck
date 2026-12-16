@@ -12,13 +12,17 @@ import { WalkTracker } from './walk.ts';
 const connection = new Connection();
 const settings = new SettingsStore();
 let recorder: Recorder | null = null;
+let app: App | null = null;
 
 // The phone page works on its own, so settings can be edited even before the glasses connect.
 const phone = new PhoneUi(document.getElementById('app')!, {
   connection,
   settings,
   recorderStatus: () => recorder?.status ?? null,
-  onSettingsChanged: () => recorder?.setEnabled(settings.value.record),
+  onSettingsChanged: () => {
+    recorder?.setEnabled(settings.value.record);
+    app?.settingsChanged();
+  },
 });
 
 await settings.load();
@@ -41,7 +45,7 @@ const uploader = new Uploader(
 );
 recorder = new Recorder(bridge, uploader);
 
-const app = new App({
+app = new App({
   bridge,
   renderer: new Renderer(bridge),
   connection,

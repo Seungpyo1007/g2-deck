@@ -42,6 +42,7 @@ function clockOf(entry: TimelineEntry): string {
 export class PhoneUi {
   private readonly linkStatus = h('span', { class: 'status' });
   private readonly liveBox = h('div');
+  private readonly sessionBox = h('div');
   private readonly promptBox = h('div');
   private readonly journalBox = h('div');
   private readonly promptNote = h('p', { class: 'note' });
@@ -64,6 +65,7 @@ export class PhoneUi {
       h('header', { class: 'top' }, h('h1', {}, 'G2 Deck'), this.linkStatus),
       this.connectionSection(),
       h('section', {}, h('h2', {}, 'Now'), this.liveBox),
+      h('section', {}, h('h2', {}, 'Sessions on the glasses'), this.sessionBox),
       h('section', {}, h('h2', {}, 'Prompts'), this.promptBox, this.promptNote),
       h('section', {}, h('h2', {}, 'Journal'), this.journalBox),
     );
@@ -77,6 +79,7 @@ export class PhoneUi {
     this.linkStatus.className = `status ${connection.status}`;
     this.linkStatus.textContent = LINK_TEXT[connection.status];
     this.renderLive();
+    this.renderSessions();
     // Do not overwrite prompts the user is in the middle of editing.
     if (this.drafts === null) this.renderPrompts();
   }
@@ -204,14 +207,50 @@ export class PhoneUi {
               ? `Spotify: ${track.title} - ${track.artist}`
               : 'Spotify: nothing playing',
       ),
-      state &&
+    );
+  }
+
+  // --- Sessions ---
+
+  /** One switch per session name; switched-off sessions never reach the glasses. */
+  private renderSessions(): void {
+    const { connection, settings } = this.deps;
+    const hidden = settings.value.hidden;
+    const live = new Map((connection.state?.sessions ?? []).map((s) => [s.project, s.status]));
+    // Hidden sessions stay listed after they end, so they can be shown again.
+    const names = [...new Set([...live.keys(), ...hidden])];
+
+    const toggle = async (name: string, show: boolean) => {
+      const rest = settings.value.hidden.filter((item) => item !== name);
+      await settings.update({ hidden: show ? rest : [...rest, name] });
+      this.deps.onSettingsChanged();
+      this.renderSessions();
+    };
+
+    if (names.length === 0) {
+      replace(this.sessionBox, h('p', { class: 'note' }, 'No agent sessions right now.'));
+      return;
+    }
+    replace(
+      this.sessionBox,
+      ...names.map((name) =>
         h(
-          'p',
-          { class: 'note' },
-          state.sessions.length === 0
-            ? 'Agents: no sessions'
-            : `Agents: ${state.sessions.map((s) => `${s.project} (${s.status})`).join(', ')}`,
+          'label',
+          { class: 'row between session' },
+          h(
+            'span',
+            {},
+            h('strong', {}, name),
+            h('span', { class: 'note' }, ` ${live.get(name) ?? 'not running'}`),
+          ),
+          h('input', {
+            type: 'checkbox',
+            checked: !hidden.includes(name),
+            onchange: (event) => void toggle(name, (event.target as HTMLInputElement).checked),
+          }),
         ),
+      ),
+      h('p', { class: 'note' }, 'Switched-off sessions are not shown on the glasses.'),
     );
   }
 
