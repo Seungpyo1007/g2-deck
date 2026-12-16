@@ -24,6 +24,8 @@ export interface AgentsConfig {
    */
   source: 'auto' | 'orca' | 'hooks';
   orcaBin: string;
+  /** Orca sessions idle for longer than this are not listed; 0 lists them all. */
+  idleHours: number;
 }
 
 export interface Config {
@@ -52,7 +54,7 @@ function defaults(dir: string): Config {
       ['/opt/homebrew/bin/tmux', '/usr/local/bin/tmux', '/usr/bin/tmux'],
       'tmux',
     ),
-    agents: { source: 'auto', orcaBin: 'orca' },
+    agents: { source: 'auto', orcaBin: 'orca', idleHours: 24 },
     journal: {
       dir: join(homedir(), 'G2Deck', 'journal'),
       language: 'auto',

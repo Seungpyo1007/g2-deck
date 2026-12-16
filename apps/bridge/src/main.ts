@@ -57,7 +57,7 @@ const orca = new OrcaCli(config.agents.orcaBin, run);
 const useOrca =
   config.agents.source === 'orca' || (config.agents.source === 'auto' && (await orca.available()));
 const backend: AgentBackend = useOrca
-  ? { kind: 'orca', source: new OrcaSource(orca) }
+  ? { kind: 'orca', source: new OrcaSource(orca, { idleHours: config.agents.idleHours }) }
   : { kind: 'hooks', tracker: new SessionTracker(), tmux };
 const agents = new AgentService(store, backend, new InputRouter(tmux, orca), {
   onNote: (text, at) => void journal.note('agent', text, at),

@@ -96,6 +96,23 @@ describe('sessionsFromOrca', () => {
       cwd: '/w/shop',
     });
   });
+
+  it('names sessions by repository and workspace and hides long-idle ones', () => {
+    const hour = 3_600_000;
+    const list = (idleHours: number) =>
+      sessionsFromOrca(
+        [
+          agent({ repo: 'shop', workspace: 'develop', state: 'done', updatedAt: 30 * hour }),
+          agent({ orcaSessionId: 's2', paneKey: 't2:l2', state: 'done', updatedAt: 1 * hour }),
+          agent({ orcaSessionId: 's3', paneKey: 't2:l2', state: 'working', updatedAt: 0 }),
+        ],
+        terminals,
+        { idleHours, now: 40 * hour },
+      ).map((s) => s.project);
+    expect(list(0)).toEqual(['shop/develop', 'shop', 'shop']);
+    // Old idle sessions go; working ones stay however old they are.
+    expect(list(24)).toEqual(['shop/develop', 'shop']);
+  });
 });
 
 describe('OrcaCli', () => {

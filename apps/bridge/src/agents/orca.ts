@@ -124,8 +124,31 @@ function detailOf(agent: OrcaAgent, status: AgentSession['status']): string {
   return oneLine(agent.lastAssistantMessage) || 'Done';
 }
 
-/** Builds session records from Orca's agent and terminal lists. Sleeping agents are left out. */
-export function sessionsFromOrca(agents: OrcaAgent[], terminals: OrcaTerminal[]): SessionRecord[] {
+/** Repository and workspace, so two `develop` workspaces can be told apart. */
+function projectOf(agent: OrcaAgent): string {
+  const repo = agent.repo?.trim();
+  const workspace = agent.workspace?.trim();
+  if (repo && workspace && repo !== workspace) return `${repo}/${workspace}`;
+  return repo || workspace || 'workspace';
+}
+
+export interface OrcaSessionOptions {
+  /** Idle sessions untouched for this long are left out; 0 keeps them all. */
+  idleHours?: number;
+  now?: number;
+}
+
+/**
+ * Builds session records from Orca's agent and terminal lists. Sleeping agents and sessions that
+ * have been idle for too long are left out.
+ */
+export function sessionsFromOrca(
+  agents: OrcaAgent[],
+  terminals: OrcaTerminal[],
+  options: OrcaSessionOptions = {},
+): SessionRecord[] {
+  const idleMs = (options.idleHours ?? 0) * 3_600_000;
+  const cutoff = idleMs > 0 ? (options.now ?? Date.now()) - idleMs : -Infinity;
   const byPane = new Map<string, OrcaTerminal>();
   for (const terminal of terminals) {
     if (terminal.tabId && terminal.leafId)
@@ -137,15 +160,17 @@ export function sessionsFromOrca(agents: OrcaAgent[], terminals: OrcaTerminal[])
     // Only agents in an open terminal can be shown live or receive input.
     if (!terminal?.handle || terminal.connected === false) continue;
     const status = STATUS[agent.state ?? ''] ?? 'idle';
+    const updatedAt = Number(agent.updatedAt) || 0;
+    if (status === 'idle' && updatedAt < cutoff) continue;
     sessions.push({
       id: agent.orcaSessionId ?? agent.paneKey!,
       agent: agent.agent ?? 'agent',
-      project: agent.workspace || agent.repo || 'workspace',
+      project: projectOf(agent),
       cwd: terminal.worktreePath ?? '',
       status,
       detail: truncate(detailOf(agent, status), 120),
       controllable: terminal.writable !== false,
-      updatedAt: Number(agent.updatedAt) || 0,
+      updatedAt,
       target: { kind: 'orca', handle: terminal.handle },
     });
   }
@@ -161,13 +186,16 @@ export class OrcaSource implements SessionSource {
     { status: AgentSession['status']; detail: string; at: number }
   >();
 
-  constructor(private readonly cli: OrcaCli) {}
+  constructor(
+    private readonly cli: OrcaCli,
+    private readonly options: OrcaSessionOptions = {},
+  ) {}
 
   /** Reads the current sessions from Orca. Returns notes for sessions that just finished. */
   async refresh(): Promise<SessionNote[]> {
     const [agents, terminals] = await Promise.all([this.cli.agents(), this.cli.terminals()]);
     const previous = new Map(this.sessions.map((session) => [session.id, session]));
-    const next = sessionsFromOrca(agents, terminals);
+    const next = sessionsFromOrca(agents, terminals, { idleHours: this.options.idleHours });
     const notes: SessionNote[] = [];
     for (const session of next) {
       const mark = this.marks.get(session.id);
