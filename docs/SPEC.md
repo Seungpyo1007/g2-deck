@@ -174,8 +174,9 @@ Icons are pixel art in a 24 x 24 box with strokes of at least 2 px, drawn by the
 reduced to lit / unlit pixels and sent to an image container. A picture is sent again only when
 what it shows changes (for example a battery percentage), and after a page rebuild.
 
-The ring's battery comes from device status updates whose serial number is not the glasses'.
-**[verify on device]**
+The ring's battery is taken from device status updates whose serial number is not the glasses'.
+On the tested device (SDK 0.0.16) the Even app reports only the glasses, so the ring is not shown;
+it appears without further changes if such a status starts to arrive.
 
 ### 4.6 Text
 
