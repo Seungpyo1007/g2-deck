@@ -17,11 +17,23 @@ export interface JournalConfig {
   summaryHour: number;
 }
 
+export interface AgentsConfig {
+  /**
+   * Where sessions come from: `orca` asks the Orca app, `hooks` listens to Claude Code hooks,
+   * `auto` uses Orca when it is running and hooks otherwise.
+   */
+  source: 'auto' | 'orca' | 'hooks';
+  orcaBin: string;
+  /** Orca sessions idle for longer than this are not listed; 0 lists them all. */
+  idleHours: number;
+}
+
 export interface Config {
   port: number;
   token: string;
   spotifyClientId: string;
   tmuxBin: string;
+  agents: AgentsConfig;
   journal: JournalConfig;
 }
 
@@ -42,6 +54,7 @@ function defaults(dir: string): Config {
       ['/opt/homebrew/bin/tmux', '/usr/local/bin/tmux', '/usr/bin/tmux'],
       'tmux',
     ),
+    agents: { source: 'auto', orcaBin: 'orca', idleHours: 24 },
     journal: {
       dir: join(homedir(), 'G2Deck', 'journal'),
       language: 'auto',
@@ -75,6 +88,7 @@ export function loadConfig(dir: string = configDir()): Config {
   const config: Config = {
     ...base,
     ...stored,
+    agents: { ...base.agents, ...(stored.agents ?? {}) },
     journal: { ...base.journal, ...(stored.journal ?? {}) },
   };
 

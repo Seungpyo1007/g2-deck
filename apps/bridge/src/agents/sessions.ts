@@ -1,6 +1,7 @@
 import { basename } from 'node:path';
 import { z } from 'zod';
-import { truncate, type ClaudeSession } from '@g2-deck/protocol';
+import { truncate, type AgentSession } from '@g2-deck/protocol';
+import type { SessionRecord, SessionSource } from './input.ts';
 
 /** Hook payload as forwarded by scripts/claude-hook.sh. Unknown fields are ignored. */
 export const HookPayloadSchema = z.object({
@@ -16,17 +17,9 @@ export const HookPayloadSchema = z.object({
   /** Added by the hook script. */
   tmux_pane: z.string().optional(),
   tmux_socket: z.string().optional(),
+  orca_terminal: z.string().optional(),
 });
 export type HookPayload = z.infer<typeof HookPayloadSchema>;
-
-export interface TmuxTarget {
-  pane: string;
-  socket?: string;
-}
-
-export interface SessionRecord extends ClaudeSession {
-  tmux?: TmuxTarget;
-}
 
 /** Something worth adding to the journal timeline. */
 export interface SessionNote {
@@ -50,8 +43,8 @@ function describeTool(name: string, input: Record<string, unknown> | undefined):
   return name;
 }
 
-/** Tracks Claude Code sessions from hook events. */
-export class SessionTracker {
+/** Session source that tracks Claude Code sessions from hook events. */
+export class SessionTracker implements SessionSource {
   private readonly sessions = new Map<string, SessionRecord>();
 
   /** Applies one hook event. Returns a timeline note for notable events. */
@@ -63,7 +56,7 @@ export class SessionTracker {
     }
 
     const session = this.upsert(payload, now);
-    const set = (status: ClaudeSession['status'], detail: string) => {
+    const set = (status: AgentSession['status'], detail: string) => {
       session.status = status;
       session.detail = truncate(oneLine(detail), DETAIL_MAX);
     };
@@ -113,7 +106,7 @@ export class SessionTracker {
   }
 
   /** Marks a session after input was sent on the user's behalf. */
-  mark(id: string, status: ClaudeSession['status'], detail: string, now: number): void {
+  mark(id: string, status: AgentSession['status'], detail: string, now: number): void {
     const session = this.sessions.get(id);
     if (!session) return;
     session.status = status;
@@ -126,8 +119,8 @@ export class SessionTracker {
     return [...this.sessions.values()].sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
-  snapshot(): ClaudeSession[] {
-    return this.list().map(({ tmux: _tmux, ...session }) => session);
+  snapshot(): AgentSession[] {
+    return this.list().map(({ target: _target, ...session }) => session);
   }
 
   /**
@@ -138,9 +131,9 @@ export class SessionTracker {
   prune(livePanes: Map<string, Set<string>>, now: number): boolean {
     let changed = false;
     for (const [id, session] of this.sessions) {
-      const panes = session.tmux ? livePanes.get(session.tmux.socket ?? '') : undefined;
-      const paneGone =
-        session.tmux !== undefined && panes !== undefined && !panes.has(session.tmux.pane);
+      const tmux = session.target?.kind === 'tmux' ? session.target : undefined;
+      const panes = tmux ? livePanes.get(tmux.socket ?? '') : undefined;
+      const paneGone = tmux !== undefined && panes !== undefined && !panes.has(tmux.pane);
       const stale = now - session.updatedAt > STALE_MS;
       if (paneGone || stale) {
         this.sessions.delete(id);
@@ -153,7 +146,7 @@ export class SessionTracker {
   sockets(): string[] {
     const sockets = new Set<string>();
     for (const session of this.sessions.values()) {
-      if (session.tmux) sockets.add(session.tmux.socket ?? '');
+      if (session.target?.kind === 'tmux') sockets.add(session.target.socket ?? '');
     }
     return [...sockets];
   }
@@ -163,6 +156,7 @@ export class SessionTracker {
     if (!session) {
       session = {
         id: payload.session_id,
+        agent: 'claude',
         project: '',
         cwd: '',
         status: 'idle',
@@ -176,10 +170,17 @@ export class SessionTracker {
       session.cwd = payload.cwd;
       session.project = basename(payload.cwd) || payload.cwd;
     }
-    if (payload.tmux_pane) {
-      session.tmux = { pane: payload.tmux_pane, socket: payload.tmux_socket || undefined };
-      session.controllable = true;
+    // Orca's own terminal handle is preferred: it also works when Orca wraps tmux.
+    if (payload.orca_terminal) {
+      session.target = { kind: 'orca', handle: payload.orca_terminal };
+    } else if (payload.tmux_pane) {
+      session.target = {
+        kind: 'tmux',
+        pane: payload.tmux_pane,
+        socket: payload.tmux_socket || undefined,
+      };
     }
+    session.controllable = session.target !== undefined;
     session.updatedAt = now;
     return session;
   }

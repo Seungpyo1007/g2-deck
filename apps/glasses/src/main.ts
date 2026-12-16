@@ -3,7 +3,7 @@ import { App } from './app.ts';
 import { Connection } from './net/connection.ts';
 import { SettingsStore } from './net/settings.ts';
 import { PhoneUi } from './phone/ui.ts';
-import { IndexedDbBacklog, MemoryBacklog } from './recorder/backlog.ts';
+import { FallbackBacklog, IndexedDbBacklog, MemoryBacklog } from './recorder/backlog.ts';
 import { Recorder } from './recorder/recorder.ts';
 import { Uploader } from './recorder/uploader.ts';
 import { Renderer } from './sdk/renderer.ts';
@@ -12,13 +12,17 @@ import { WalkTracker } from './walk.ts';
 const connection = new Connection();
 const settings = new SettingsStore();
 let recorder: Recorder | null = null;
+let app: App | null = null;
 
 // The phone page works on its own, so settings can be edited even before the glasses connect.
 const phone = new PhoneUi(document.getElementById('app')!, {
   connection,
   settings,
   recorderStatus: () => recorder?.status ?? null,
-  onSettingsChanged: () => recorder?.setEnabled(settings.value.record),
+  onSettingsChanged: () => {
+    recorder?.setEnabled(settings.value.record);
+    app?.settingsChanged();
+  },
 });
 
 await settings.load();
@@ -34,12 +38,14 @@ connection.configure(settings.value.url, settings.value.token);
 phone.mount();
 
 const uploader = new Uploader(
-  'indexedDB' in globalThis ? new IndexedDbBacklog() : new MemoryBacklog(),
+  'indexedDB' in globalThis
+    ? new FallbackBacklog(new IndexedDbBacklog(), new MemoryBacklog())
+    : new MemoryBacklog(),
   (frame) => connection.sendBinary(frame),
 );
 recorder = new Recorder(bridge, uploader);
 
-const app = new App({
+app = new App({
   bridge,
   renderer: new Renderer(bridge),
   connection,

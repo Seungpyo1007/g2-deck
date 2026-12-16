@@ -4,8 +4,9 @@ A single heads-up display for [Even G2](https://www.evenrealities.com/) glasses 
 that brings together the things you check all day:
 
 - **Music** – see what is playing on Spotify; play, pause, skip and change the volume.
-- **Claude** – watch your Claude Code sessions, approve or deny permission requests, and send one
-  of up to six fixed prompts to a running session with a tap.
+- **Agents** – send one of up to six fixed prompts to a running coding-agent session with a tap,
+  watch your sessions, and approve or deny when one asks. Works with Orca (any agent it runs) or
+  with Claude Code in tmux.
 - **Walk** – steps, distance and pace.
 - **Journal** – an all-day audio journal. Speech is transcribed on your own computer into a daily
   timeline, and yesterday's summary greets you the first time you open the app each day.
@@ -32,7 +33,7 @@ server.
 
 ## Quick start
 
-Requirements: Node.js 22.13 or newer, tmux, and [Tailscale](https://tailscale.com/) on the computer
+Requirements: Node.js 22.13 or newer, Orca or tmux, and [Tailscale](https://tailscale.com/) on the computer
 and the phone. The journal additionally needs `whisper-cpp` and `ffmpeg`.
 
 ```sh

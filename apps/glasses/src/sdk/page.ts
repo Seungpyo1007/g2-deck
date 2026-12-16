@@ -23,6 +23,17 @@ interface Box {
 export interface TextBox extends Box {
   content: string;
   border?: boolean;
+  /** Drawn at reduced brightness. Brightness applies to the whole container. */
+  dim?: boolean;
+  /** Inner padding in pixels; 6 when omitted. */
+  pad?: number;
+}
+
+/** A small picture drawn by the app, e.g. a row of icons. At most 288 x 144 and four per page. */
+export interface ImageBox extends Box {
+  /** Identifies what is drawn; the picture is sent again only when this changes. */
+  key: string;
+  draw(ctx: CanvasRenderingContext2D): void;
 }
 
 export interface ListBox extends Box {
@@ -33,6 +44,7 @@ export interface ListBox extends Box {
 export interface Page {
   texts: TextBox[];
   list?: ListBox;
+  images?: ImageBox[];
   capture: string;
 }
 
@@ -73,10 +85,14 @@ export function structureKey(page: Page): string {
     capture: page.capture,
     texts: page.texts.map(({ content: _content, ...box }) => box),
     list: page.list ? { ...page.list, items: listItems(page.list) } : null,
+    images: (page.images ?? []).map(({ key: _key, draw: _draw, ...box }) => box),
   });
 }
 
-export type RenderStep = { kind: 'rebuild' } | { kind: 'text'; name: string; content: string };
+export type RenderStep =
+  | { kind: 'rebuild' }
+  | { kind: 'text'; name: string; content: string }
+  | { kind: 'image'; name: string };
 
 /** The SDK calls needed to get from the page on the glasses to the wanted page. */
 export function planRender(current: Page | null, next: Page): RenderStep[] {
@@ -97,6 +113,11 @@ export function planRender(current: Page | null, next: Page): RenderStep[] {
     if (!before || safeText(before.content) !== content) {
       steps.push({ kind: 'text', name: text.name, content });
     }
+  }
+  // A rebuilt page starts with empty pictures, so all of them are sent again.
+  for (const image of next.images ?? []) {
+    const before = current?.images?.find((item) => item.name === image.name);
+    if (rebuild || before?.key !== image.key) steps.push({ kind: 'image', name: image.name });
   }
   return steps;
 }

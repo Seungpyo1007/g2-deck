@@ -5,6 +5,7 @@ import type { SettingsStore } from './net/settings.ts';
 import type { Recorder } from './recorder/recorder.ts';
 import { homeScreen } from './screens/home.ts';
 import { readerScreen } from './screens/reader.ts';
+import { resolveTarget, withoutHidden } from './screens/target.ts';
 import { DuplicateFilter, normalizeInput } from './sdk/input.ts';
 import type { Renderer } from './sdk/renderer.ts';
 import type { Nav, Screen, View } from './view.ts';
@@ -30,7 +31,11 @@ export class App implements Nav {
   private flashText = '';
   private flashTimer: ReturnType<typeof setTimeout> | undefined;
   private wearing: boolean | undefined;
+  private readonly power: View['power'] = { glasses: null, ring: null };
+  private glassesSn: string | undefined;
+  private readonly seenDevices = new Set<string>();
   private briefOffered = false;
+  private targetId: string | null = null;
 
   constructor(private readonly deps: AppDeps) {}
 
@@ -44,7 +49,11 @@ export class App implements Nav {
     bridge.onDeviceStatusChanged((status) => this.onDeviceStatus(status));
     void bridge
       .getDeviceInfo()
-      .then((info) => info?.isGlasses() && this.onDeviceStatus(info.status))
+      .then((info) => {
+        if (!info?.isGlasses()) return;
+        this.glassesSn = info.sn;
+        this.onDeviceStatus(info.status);
+      })
       .catch(() => undefined);
 
     // Keeps the clock, track position and walk timer moving.
@@ -77,6 +86,10 @@ export class App implements Nav {
     this.draw();
   }
 
+  refresh(): void {
+    this.draw();
+  }
+
   async send(command: Command): Promise<void> {
     const result = await this.deps.connection.send(command);
     this.flash(result.message ?? (result.ok ? 'Done' : 'Failed'));
@@ -86,12 +99,31 @@ export class App implements Nav {
     const { connection, walk, recorder } = this.deps;
     return {
       link: connection.status,
-      remote: connection.state ?? emptyState(),
+      remote: this.remote(),
       walk: walk.snapshot,
       recorder: recorder.status,
       flash: this.flashText,
+      power: { ...this.power },
+      targetId: this.targetId,
       now: Date.now(),
     };
+  }
+
+  /** Called when settings that affect the glasses changed on the phone. */
+  settingsChanged(): void {
+    this.onRemoteChange();
+  }
+
+  private remote() {
+    return withoutHidden(
+      this.deps.connection.state ?? emptyState(),
+      this.deps.settings.value.hidden,
+    );
+  }
+
+  setTarget(sessionId: string): void {
+    this.targetId = sessionId;
+    this.draw();
   }
 
   toggleWalk(): void {
@@ -150,15 +182,35 @@ export class App implements Nav {
   }
 
   private onDeviceStatus(status: DeviceStatus): void {
-    if (status.isWearing === undefined) return;
+    // Status updates carry a serial number; anything that is not the glasses is the ring.
+    const isRing = this.glassesSn !== undefined && status.sn !== '' && status.sn !== this.glassesSn;
+    if (!this.seenDevices.has(status.sn)) {
+      this.seenDevices.add(status.sn);
+      console.warn(
+        `[device] ${isRing ? 'ring' : 'glasses'} ..${status.sn.slice(-4)} battery=${status.batteryLevel}`,
+      );
+    }
+    if (status.batteryLevel !== undefined) {
+      this.power[isRing ? 'ring' : 'glasses'] = {
+        level: status.batteryLevel,
+        charging: status.isCharging === true,
+      };
+      this.draw();
+    }
+    if (isRing || status.isWearing === undefined) return;
     this.wearing = status.isWearing;
     this.deps.recorder.setWearing(status.isWearing);
     this.offerBrief();
   }
 
   private onRemoteChange(): void {
-    const state = this.deps.connection.state;
+    const state = this.deps.connection.state && this.remote();
     if (state) this.deps.recorder.setPaused(state.journal.paused);
+    // The target is fixed once chosen, so a prompt never lands in whichever session happened to
+    // report last. It changes only when the wearer switches it or the session goes away.
+    if (state && !state.sessions.some((session) => session.id === this.targetId)) {
+      this.targetId = resolveTarget(state, null)?.id ?? null;
+    }
     this.offerBrief();
     this.draw();
   }

@@ -1,64 +1,68 @@
-import { truncate, type ClaudeSession, type Command, type State } from '@g2-deck/protocol';
+import { truncate, type Command } from '@g2-deck/protocol';
 import type { Screen } from '../view.ts';
-import { headedList, lines, textPage } from './layout.ts';
+import { CursorMenu, type MenuItem } from './cursor.ts';
+import { lines, menuPage, menuRows, textPage } from './layout.ts';
+import { fit, resolveTarget } from './target.ts';
 
-function resolve(remote: State, sessionId: string | null): ClaudeSession | undefined {
-  if (sessionId) return remote.sessions.find((session) => session.id === sessionId);
-  // Without a fixed session, follow the one prompts would go to.
-  return remote.sessions.find((session) => session.controllable) ?? remote.sessions[0];
-}
+const HEAD_LINES = 3;
 
 /**
  * Actions for one session: permission answers while it waits, then the fixed prompts.
  * With `sessionId` null it follows the most recently active session.
  */
 export function sessionScreen(sessionId: string | null): Screen {
-  let actions: (Command | null)[] = [];
+  const menu = new CursorMenu<Command | null>(menuRows(HEAD_LINES));
   return {
     render(view) {
-      const session = resolve(view.remote, sessionId);
+      const session = sessionId
+        ? view.remote.sessions.find((item) => item.id === sessionId)
+        : resolveTarget(view.remote, view.targetId);
       if (!session) {
-        actions = [];
+        menu.set([]);
         return textPage(
           lines(
             sessionId ? 'Session ended' : 'Prompts',
             '',
-            sessionId ? 'Double tap to go back.' : 'No Claude session to send to.',
-            !sessionId && 'Start claude inside tmux.',
+            sessionId ? 'Double tap to go back.' : 'No agent session to send to.',
+            !sessionId && 'Start an agent in Orca or tmux.',
           ),
         );
       }
 
-      const items: string[] = [];
-      actions = [];
+      const items: MenuItem<Command | null>[] = [];
       if (session.status === 'waiting' && session.controllable) {
-        items.push('Approve', 'Deny');
-        actions.push(
-          { kind: 'claude.respond', sessionId: session.id, decision: 'approve' },
-          { kind: 'claude.respond', sessionId: session.id, decision: 'deny' },
-        );
+        for (const decision of ['approve', 'deny'] as const) {
+          items.push({
+            key: decision,
+            label: decision === 'approve' ? 'Approve' : 'Deny',
+            action: { kind: 'agent.respond', sessionId: session.id, decision },
+          });
+        }
       }
-      view.remote.prompts.forEach((prompt, index) => {
-        items.push(`${index + 1}. ${prompt.label}`);
-        actions.push({ kind: 'claude.prompt', promptId: prompt.id, sessionId: session.id });
-      });
+      for (const prompt of view.remote.prompts) {
+        items.push({
+          key: `prompt:${prompt.id}`,
+          label: prompt.label,
+          action: { kind: 'agent.prompt', promptId: prompt.id, sessionId: session.id },
+        });
+      }
       if (items.length === 0) {
-        items.push('No prompts. Add them on the phone.');
-        actions.push(null);
+        items.push({ key: 'none', label: 'No prompts. Add them on the phone.', action: null });
       }
+      menu.set(items);
 
       const header = lines(
-        `${truncate(session.project, 30)}  [${session.status}]`,
-        truncate(session.detail, 90),
-        view.flash || (session.controllable ? '' : 'Not in tmux: view only'),
+        `${truncate(session.project, 24)}  ${session.agent} [${session.status}]`,
+        fit(session.detail, 46),
+        view.flash || (session.controllable ? '' : 'View only'),
       );
-      return headedList(header, items, 112);
+      return menuPage(header, HEAD_LINES, menu.text());
     },
     onInput(event, nav) {
       if (event.kind === 'doubleTap') return nav.pop();
-      if (event.kind !== 'tap') return;
-      const action = actions[event.index ?? 0];
-      if (action) void nav.send(action);
+      const hit = menu.input(event);
+      if (hit === 'moved') return nav.refresh();
+      if (hit?.action) void nav.send(hit.action);
     },
   };
 }

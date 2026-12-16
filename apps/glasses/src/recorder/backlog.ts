@@ -91,3 +91,36 @@ export class MemoryBacklog implements Backlog {
     this.frames.delete(key);
   }
 }
+
+/**
+ * Uses `primary` until it fails, then `fallback` for the rest of the run. Phone WebViews can
+ * refuse IndexedDB (private storage, a half-created database), and recording should carry on.
+ */
+export class FallbackBacklog implements Backlog {
+  private active: Backlog;
+
+  constructor(
+    primary: Backlog,
+    private readonly fallback: Backlog,
+  ) {
+    this.active = primary;
+  }
+
+  size = (): Promise<number> => this.run((backlog) => backlog.size());
+  add = (frame: Uint8Array): Promise<void> => this.run((backlog) => backlog.add(frame));
+  peek = (): Promise<{ key: number; frame: Uint8Array } | null> =>
+    this.run((backlog) => backlog.peek());
+  remove = (key: number): Promise<void> => this.run((backlog) => backlog.remove(key));
+
+  private async run<T>(call: (backlog: Backlog) => Promise<T>): Promise<T> {
+    if (this.active === this.fallback) return call(this.fallback);
+    try {
+      return await call(this.active);
+    } catch (error) {
+      const reason = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+      console.warn(`[recorder] phone storage unavailable, buffering in memory (${reason})`);
+      this.active = this.fallback;
+      return call(this.fallback);
+    }
+  }
+}

@@ -15,7 +15,7 @@ describe('Tmux', () => {
   it('types the prompt literally on one line, then presses Enter', async () => {
     const { run, calls } = fakeRun();
     await new Tmux('tmux', run, async () => undefined).submit(
-      { pane: '%3', socket: '/tmp/sock' },
+      { kind: 'tmux', pane: '%3', socket: '/tmp/sock' },
       'run tests\n  and fix; rm -rf $HOME',
     );
     expect(calls).toEqual([
@@ -36,10 +36,12 @@ describe('Tmux', () => {
 
   it('reports tmux errors and refuses empty input', async () => {
     const tmux = new Tmux('tmux', fakeRun(1).run, async () => undefined);
-    await expect(tmux.key({ pane: '%3' }, 'Escape')).rejects.toThrow("can't find pane");
-    await expect(new Tmux('tmux', fakeRun().run).submit({ pane: '%3' }, ' \n ')).rejects.toThrow(
-      'Nothing',
+    await expect(tmux.key({ kind: 'tmux', pane: '%3' }, 'Escape')).rejects.toThrow(
+      "can't find pane",
     );
+    await expect(
+      new Tmux('tmux', fakeRun().run).submit({ kind: 'tmux', pane: '%3' }, ' \n '),
+    ).rejects.toThrow('Nothing');
   });
 
   it('lists panes and distinguishes a missing binary from a dead server', async () => {
