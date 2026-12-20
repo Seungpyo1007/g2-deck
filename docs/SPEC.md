@@ -41,6 +41,10 @@ It is a personal tool. It needs a companion server (the _bridge_) running on you
 The bridge owns all state. The glasses app is a thin client: on every (re)connection it receives a
 full snapshot, so a suspended or restarted WebView recovers by reconnecting.
 
+A connection attempt that has not opened within 10 seconds is dropped and retried, since a phone
+that changes networks can leave an attempt hanging. Both sides log every connect and disconnect
+with the time, so a dropped link can be traced afterwards.
+
 ## 3. Platform constraints
 
 These come from the Even Hub SDK (0.0.16) and shape the design.
