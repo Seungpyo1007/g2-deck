@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OsEventTypeList, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
 import { emptyState, encodeAudioChunk, type AudioChunk, type State } from '@g2-deck/protocol';
 import { FallbackBacklog, MemoryBacklog } from './recorder/backlog.ts';
@@ -9,7 +9,7 @@ import { deckInfo, deckItems, homeScreen } from './screens/home.ts';
 import { fit, withoutHidden } from './screens/target.ts';
 import { readerScreen } from './screens/reader.ts';
 import { sessionScreen } from './screens/session.ts';
-import { DuplicateFilter, normalizeInput } from './sdk/input.ts';
+import { DuplicateFilter, TapCounter, normalizeInput } from './sdk/input.ts';
 import { clipBytes, planRender, structureKey, type Page } from './sdk/page.ts';
 import type { Nav, View } from './view.ts';
 import { DistanceMeter, haversine } from './walk.ts';
@@ -426,5 +426,63 @@ describe('screens', () => {
     screen.onInput({ kind: 'bottom' }, fake);
     screen.onInput({ kind: 'bottom' }, fake);
     expect(calls).toEqual([['pop']]);
+  });
+});
+
+describe('TapCounter', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  function counter() {
+    const out: string[] = [];
+    const taps = new TapCounter((event) => out.push(event.kind), 450);
+    return { out, taps };
+  }
+
+  it('passes a single tap on after the window', () => {
+    const { out, taps } = counter();
+    taps.push({ kind: 'tap' });
+    expect(out).toEqual([]);
+    vi.advanceTimersByTime(450);
+    expect(out).toEqual(['tap']);
+  });
+
+  it('passes a double tap on after the window', () => {
+    const { out, taps } = counter();
+    taps.push({ kind: 'doubleTap' });
+    vi.advanceTimersByTime(450);
+    expect(out).toEqual(['doubleTap']);
+  });
+
+  it('turns three taps into sleep, however the firmware groups them', () => {
+    for (const group of [
+      ['tap', 'tap', 'tap'],
+      ['doubleTap', 'tap'],
+      ['tap', 'doubleTap'],
+    ] as const) {
+      const { out, taps } = counter();
+      for (const kind of group) {
+        taps.push({ kind });
+        vi.advanceTimersByTime(200);
+      }
+      vi.advanceTimersByTime(1000);
+      expect(out).toEqual(['sleep']);
+    }
+  });
+
+  it('keeps taps apart when they are slower than the window', () => {
+    const { out, taps } = counter();
+    taps.push({ kind: 'tap' });
+    vi.advanceTimersByTime(500);
+    taps.push({ kind: 'doubleTap' });
+    vi.advanceTimersByTime(500);
+    expect(out).toEqual(['tap', 'doubleTap']);
+  });
+
+  it('passes a held tap on before another gesture', () => {
+    const { out, taps } = counter();
+    taps.push({ kind: 'tap' });
+    taps.push({ kind: 'bottom' });
+    expect(out).toEqual(['tap', 'bottom']);
   });
 });

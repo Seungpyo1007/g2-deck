@@ -6,7 +6,8 @@ import type { Recorder } from './recorder/recorder.ts';
 import { homeScreen } from './screens/home.ts';
 import { readerScreen } from './screens/reader.ts';
 import { resolveTarget, withoutHidden } from './screens/target.ts';
-import { DuplicateFilter, normalizeInput } from './sdk/input.ts';
+import { DuplicateFilter, TapCounter, normalizeInput, type InputEvent } from './sdk/input.ts';
+import { SCREEN, type Page } from './sdk/page.ts';
 import type { Renderer } from './sdk/renderer.ts';
 import type { Nav, Screen, View } from './view.ts';
 import type { WalkTracker } from './walk.ts';
@@ -14,6 +15,12 @@ import type { WalkTracker } from './walk.ts';
 const FLASH_MS = 3000;
 /** Flash messages share a line with other text, so they are kept to one line. */
 const FLASH_CHARS = 44;
+
+/** Shown while asleep: nothing is lit. One empty container still captures input to wake. */
+const SLEEP_PAGE: Page = {
+  texts: [{ name: 'input', x: 0, y: 0, width: SCREEN.width, height: SCREEN.height, content: ' ' }],
+  capture: 'input',
+};
 
 export interface AppDeps {
   bridge: EvenAppBridge;
@@ -28,6 +35,8 @@ export interface AppDeps {
 export class App implements Nav {
   private readonly stack: Screen[] = [homeScreen()];
   private readonly filter = new DuplicateFilter();
+  private readonly taps = new TapCounter((input) => this.onInput(input));
+  private asleep = false;
   private flashText = '';
   private flashTimer: ReturnType<typeof setTimeout> | undefined;
   private wearing: boolean | undefined;
@@ -162,8 +171,21 @@ export class App implements Nav {
     }
     const input = normalizeInput(event);
     if (!input || !this.filter.accept(input, Date.now())) return;
+    this.taps.push(input);
+  }
 
+  private onInput(input: InputEvent | { kind: 'sleep' }): void {
+    if (this.asleep && input.kind !== 'foreground' && input.kind !== 'background') {
+      this.asleep = false;
+      this.draw();
+      return;
+    }
     switch (input.kind) {
+      case 'sleep':
+        this.asleep = true;
+        this.clearFlash();
+        this.draw();
+        return;
       case 'foreground':
         // The page may have been covered or dropped while the app was away.
         this.deps.renderer.invalidate();
@@ -232,6 +254,10 @@ export class App implements Nav {
   }
 
   private draw(): void {
+    if (this.asleep) {
+      this.deps.renderer.render(SLEEP_PAGE);
+      return;
+    }
     this.deps.renderer.render(this.stack[this.stack.length - 1]!.render(this.view()));
   }
 }
