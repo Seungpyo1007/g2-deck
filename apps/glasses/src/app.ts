@@ -187,6 +187,7 @@ export class App implements Nav {
         this.draw();
         return;
       case 'foreground':
+        console.warn(`[app] foreground at ${new Date().toTimeString().slice(0, 8)}`);
         // The page may have been covered or dropped while the app was away.
         this.deps.renderer.invalidate();
         this.deps.connection.wake();
@@ -194,6 +195,7 @@ export class App implements Nav {
         this.draw();
         return;
       case 'background':
+        console.warn(`[app] background at ${new Date().toTimeString().slice(0, 8)}`);
         return;
       case 'longPress':
         void this.send({ kind: 'spotify', action: 'toggle' });

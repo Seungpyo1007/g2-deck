@@ -217,7 +217,10 @@ export function startServer(
   // A periodic snapshot lets clients tell a quiet bridge from a dead connection.
   const heartbeat = setInterval(broadcast, HEARTBEAT_MS);
 
-  sockets.on('connection', (socket) => {
+  sockets.on('connection', (socket, request: IncomingMessage) => {
+    const since = Date.now();
+    const peer = request.headers['x-forwarded-for'] ?? request.socket.remoteAddress ?? '?';
+    console.log(`[ws] ${stamp()} connected from ${String(peer)} (${sockets.clients.size} open)`);
     deps.spotify.addWatcher();
     send(socket, { type: 'state', state: deps.store.state });
 
@@ -250,7 +253,11 @@ export function startServer(
         .then((result) => send(socket, { type: 'result', id: parsed.data.id, ...result }));
     });
 
-    socket.on('close', () => deps.spotify.removeWatcher());
+    socket.on('close', (code) => {
+      const minutes = ((Date.now() - since) / 60_000).toFixed(1);
+      console.log(`[ws] ${stamp()} closed code=${code} after ${minutes} min`);
+      deps.spotify.removeWatcher();
+    });
     socket.on('error', () => socket.terminate());
   });
 
@@ -281,4 +288,8 @@ export function startServer(
       );
     });
   });
+}
+
+function stamp(): string {
+  return new Date().toLocaleString('sv-SE');
 }
