@@ -96,8 +96,18 @@ The map is identical for the ring and the temple touchpads.
 | Tap        | Activate the item under the cursor                   | Screen action        |
 | Double tap | Back (exit dialog on Home)                           | Back                 |
 | Long press | Toggle play/pause, any screen **[verify on device]** | same                 |
+| Triple tap | Sleep: turn the display off, any screen              | same                 |
 
 Long press reaches the app only when the system does not claim it for its own menu.
+
+The firmware has no triple tap, so the app counts taps itself: a tap counts one, a double tap two.
+Taps are held for 450 ms to see whether more follow; three within that time put the glasses to
+sleep, otherwise the held tap or double tap is handled as usual. Every tap therefore acts 450 ms
+after the finger lifts. **[verify on device: how the firmware reports three quick taps]**
+
+While asleep the app shows an empty page, so every pixel is off, and stops sending updates.
+Recording, the bridge connection and the walk keep running. Any gesture wakes the display and is
+not handled further.
 
 ### 4.2 Screens
 
