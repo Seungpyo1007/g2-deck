@@ -179,8 +179,10 @@ the phone so it appears once per day.
 ### 4.4 Empty and error states
 
 The glasses never show a blank page. Without bridge settings Home shows setup instructions; while
-disconnected it shows `Bridge offline` and keeps the last known values. Walk's GPS tracking works
-without the bridge.
+disconnected it shows `Bridge offline` and keeps the last known values, and the deck menu starts
+with `Reconnect`, which retries at once instead of waiting for the next attempt. The app also
+retries at once when the phone reports that its network is back. Walk's GPS tracking works without
+the bridge.
 
 ### 4.5 Icons
 
