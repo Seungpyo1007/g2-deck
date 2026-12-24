@@ -7,13 +7,13 @@ export type SpotifyAction = z.infer<typeof SpotifyActionSchema>;
 export const CommandSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('spotify'), action: SpotifyActionSchema }),
   z.object({
-    kind: z.literal('claude.prompt'),
+    kind: z.literal('agent.prompt'),
     promptId: z.string(),
     /** Defaults to the most recently active controllable session. */
     sessionId: z.string().optional(),
   }),
   z.object({
-    kind: z.literal('claude.respond'),
+    kind: z.literal('agent.respond'),
     sessionId: z.string(),
     decision: z.enum(['approve', 'deny']),
   }),
@@ -57,7 +57,7 @@ export const StepsIngestSchema = z.object({
   steps: z.coerce.number().int().nonnegative(),
 });
 
-export const TimelineTypeSchema = z.enum(['speech', 'music', 'claude', 'walk']);
+export const TimelineTypeSchema = z.enum(['speech', 'music', 'agent', 'walk']);
 export type TimelineType = z.infer<typeof TimelineTypeSchema>;
 
 export const TimelineEntrySchema = z.object({

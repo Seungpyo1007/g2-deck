@@ -8,6 +8,8 @@ export interface Settings {
   record: boolean;
   /** Date (YYYY-MM-DD) of the last morning brief shown. */
   briefSeen: string;
+  /** Names of sessions kept off the glasses. */
+  hidden: string[];
 }
 
 const KEY = 'g2deck.settings';
@@ -26,6 +28,7 @@ function defaults(): Settings {
     token: query.get('token') ?? '',
     record: false,
     briefSeen: '',
+    hidden: [],
   };
 }
 

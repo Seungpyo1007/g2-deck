@@ -1,14 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OsEventTypeList, type EvenHubEvent } from '@evenrealities/even_hub_sdk';
 import { emptyState, encodeAudioChunk, type AudioChunk, type State } from '@g2-deck/protocol';
-import { MemoryBacklog } from './recorder/backlog.ts';
+import { FallbackBacklog, MemoryBacklog } from './recorder/backlog.ts';
 import { Framer } from './recorder/framer.ts';
 import { Uploader } from './recorder/uploader.ts';
-import { claudeLine, musicLine } from './screens/home.ts';
+import { CursorMenu } from './screens/cursor.ts';
+import { deckInfo, deckItems, homeScreen } from './screens/home.ts';
+import { fit, withoutHidden } from './screens/target.ts';
 import { readerScreen } from './screens/reader.ts';
 import { sessionScreen } from './screens/session.ts';
-import { DuplicateFilter, normalizeInput } from './sdk/input.ts';
-import { clipBytes, planRender, type Page } from './sdk/page.ts';
+import { DuplicateFilter, TapCounter, normalizeInput } from './sdk/input.ts';
+import { clipBytes, planRender, structureKey, type Page } from './sdk/page.ts';
 import type { Nav, View } from './view.ts';
 import { DistanceMeter, haversine } from './walk.ts';
 
@@ -97,6 +99,23 @@ describe('planRender', () => {
   });
 });
 
+describe('planRender with pictures', () => {
+  const page = (key: string): Page => ({
+    texts: [{ name: 'main', x: 0, y: 0, width: 576, height: 288, content: 'a' }],
+    images: [{ name: 'icons', x: 0, y: 0, width: 24, height: 24, key, draw: () => undefined }],
+    capture: 'main',
+  });
+
+  it('sends a picture after a rebuild and again only when its key changes', () => {
+    expect(planRender(null, page('a'))).toEqual([
+      { kind: 'rebuild' },
+      { kind: 'image', name: 'icons' },
+    ]);
+    expect(planRender(page('a'), page('a'))).toEqual([]);
+    expect(planRender(page('a'), page('b'))).toEqual([{ kind: 'image', name: 'icons' }]);
+  });
+});
+
 describe('Framer', () => {
   const loud = (ms: number) => {
     const pcm = new Uint8Array((ms / 1000) * 32000);
@@ -170,6 +189,22 @@ describe('Uploader', () => {
   });
 });
 
+describe('FallbackBacklog', () => {
+  it('switches to the fallback when the primary store fails', async () => {
+    const broken = {
+      size: async () => 0,
+      add: async () => Promise.reject(new Error('no store')),
+      peek: async () => Promise.reject(new Error('no store')),
+      remove: async () => undefined,
+    };
+    const backlog = new FallbackBacklog(broken, new MemoryBacklog());
+    expect(await backlog.peek()).toBeNull();
+    await backlog.add(new Uint8Array([1, 2]));
+    expect(await backlog.size()).toBe(1);
+    expect((await backlog.peek())?.frame).toEqual(new Uint8Array([1, 2]));
+  });
+});
+
 describe('DistanceMeter', () => {
   it('adds real movement and ignores jitter, bad fixes and jumps', () => {
     expect(haversine(37.5665, 126.978, 37.5675, 126.978)).toBeGreaterThan(105);
@@ -201,6 +236,8 @@ describe('screens', () => {
     },
     recorder: 'off',
     flash,
+    power: { glasses: null, ring: null },
+    targetId: null,
     now: 0,
   });
   const nav = () => {
@@ -209,69 +246,181 @@ describe('screens', () => {
       push: (screen: unknown) => calls.push(['push', screen]),
       pop: () => calls.push(['pop']),
       flash: () => undefined,
+      refresh: () => calls.push(['refresh']),
       send: async (command: unknown) => void calls.push(['send', command]),
     } as unknown as Nav;
     return { fake, calls };
   };
 
-  it('summarises music and sessions for Home', () => {
+  const session = (id: string, status: 'idle' | 'working' | 'waiting', updatedAt: number) => ({
+    id,
+    agent: 'claude',
+    project: id === 'a' ? 'shop' : 'api',
+    cwd: `/${id}`,
+    status,
+    detail: status === 'waiting' ? 'Allow Bash: npm test?' : 'Edit cart.ts',
+    controllable: true,
+    updatedAt,
+  });
+
+  const text = (page: Page, name: string) =>
+    page.texts.find((item) => item.name === name)?.content ?? '';
+
+  it('puts prompts first on the deck and sends them to the target', () => {
     const state = emptyState();
-    expect(musicLine(state)).toBe('Spotify not connected');
-    state.spotify = { connected: true, track: null, device: null, updatedAt: 0 };
-    expect(musicLine(state)).toBe('Nothing playing');
-    state.sessions = [
-      {
-        id: 'a',
-        project: 'shop',
-        cwd: '/shop',
-        status: 'waiting',
-        detail: '',
-        controllable: true,
-        updatedAt: 2,
-      },
-      {
-        id: 'b',
-        project: 'api',
-        cwd: '/api',
-        status: 'working',
-        detail: '',
-        controllable: true,
-        updatedAt: 1,
-      },
-    ];
-    expect(claudeLine(state)).toBe('Claude: 1 waiting, 1 working\n   ! shop needs you');
+    state.prompts = [{ id: 'p1', label: 'Continue', text: 'Continue.' }];
+    state.sessions = [session('a', 'working', 2), session('b', 'idle', 1)];
+    const items = deckItems(view(state));
+    expect(items.map((item) => item.label)).toEqual([
+      'Continue',
+      'Change target',
+      'Play / Pause',
+      'More',
+    ]);
+    expect(items[0]?.action).toEqual({ kind: 'agent.prompt', promptId: 'p1', sessionId: 'a' });
+    expect(deckInfo(view(state))).toMatchObject({
+      title: '● shop',
+      detail: 'Edit cart.ts',
+    });
+
+    const pinned = { ...view(state), targetId: 'b' };
+    expect(deckItems(pinned)[0]?.action).toMatchObject({ sessionId: 'b' });
+    expect(deckInfo(pinned).title).toBe('○ api');
+    expect(deckInfo(view(state, 'Sent to shop')).detail).toBe('Sent to shop');
+    // Empty values take no row; the date is always last.
+    expect(deckInfo(view(state)).side).toHaveLength(1);
+    state.steps = { date: '1970-01-01', steps: 4321, updatedAt: 0 };
+    expect(deckInfo({ ...view(state), recorder: 'glasses' }).side.slice(0, 2)).toEqual([
+      { icon: 'steps', text: '4,321' },
+      { icon: 'mic', text: '0:00' },
+    ]);
+  });
+
+  it('offers Reconnect first while the bridge is offline', () => {
+    const state = emptyState();
+    state.prompts = [{ id: 'p1', label: 'Continue', text: 'Continue.' }];
+    const items = deckItems({ ...view(state), link: 'offline' });
+    expect(items[0]).toMatchObject({ label: 'Reconnect', action: 'reconnect' });
+    expect(deckItems(view(state)).some((item) => item.action === 'reconnect')).toBe(false);
+  });
+
+  it('adds Approve and Deny above the prompts while any session waits', () => {
+    const state = emptyState();
+    state.prompts = [{ id: 'p1', label: 'Continue', text: 'Continue.' }];
+    state.sessions = [session('a', 'working', 2), session('b', 'waiting', 1)];
+    const items = deckItems(view(state));
+    expect(items.slice(0, 3).map((item) => item.label)).toEqual(['Approve', 'Deny', 'Continue']);
+    expect(items[0]?.action).toEqual({
+      kind: 'agent.respond',
+      sessionId: 'b',
+      decision: 'approve',
+    });
+    // Prompts still go to the target, not to the session that is asking.
+    expect(items[2]?.action).toMatchObject({ sessionId: 'a' });
+    expect(deckInfo(view(state))).toMatchObject({
+      title: '▲ api needs you',
+      detail: 'Allow Bash: npm test?',
+    });
+  });
+
+  it('draws the deck without a firmware list and never moves the cursor by itself', () => {
+    const state = emptyState();
+    state.prompts = [{ id: 'p1', label: 'Continue', text: 'Continue.' }];
+    state.sessions = [session('a', 'working', 2)];
+    const screen = homeScreen();
+    const { fake, calls } = nav();
+
+    const idle = screen.render(view(state));
+    expect(idle.list).toBeUndefined();
+    expect(idle.capture).toBe('input');
+    expect(text(idle, 'cursor').split('\n')[0]).toBe('▶');
+    expect(idle.images?.map((image) => image.name)).toEqual(['power', 'sideicons']);
+
+    // A question arrives: the page keeps its structure and the cursor stays on the prompt.
+    state.sessions[0]!.status = 'waiting';
+    const asking = screen.render(view(state));
+    expect(structureKey(asking)).toBe(structureKey(idle));
+    expect(text(asking, 'menu').split('\n').slice(0, 3)).toEqual(['Approve', 'Deny', 'Continue']);
+    expect(text(asking, 'cursor').split('\n')[2]).toBe('▶');
+    screen.onInput({ kind: 'tap' }, fake);
+    expect(calls.at(-1)).toEqual([
+      'send',
+      { kind: 'agent.prompt', promptId: 'p1', sessionId: 'a' },
+    ]);
+
+    screen.onInput({ kind: 'top' }, fake);
+    screen.onInput({ kind: 'top' }, fake);
+    screen.onInput({ kind: 'tap' }, fake);
+    expect(calls.at(-1)).toEqual([
+      'send',
+      { kind: 'agent.respond', sessionId: 'a', decision: 'approve' },
+    ]);
+  });
+
+  it('wraps the cursor and scrolls a menu longer than the screen', () => {
+    const menu = new CursorMenu<number>(3);
+    menu.set([0, 1, 2, 3, 4].map((n) => ({ key: `k${n}`, label: `Item ${n}`, action: n })));
+    expect(menu.text()).toEqual({ marks: '▶\n\n▽', labels: 'Item 0\nItem 1\nItem 2' });
+    menu.move(-1);
+    expect(menu.selected()).toBe(4);
+    expect(menu.text()).toEqual({ marks: '△\n\n▶', labels: 'Item 2\nItem 3\nItem 4' });
+    menu.move(1);
+    expect(menu.selected()).toBe(0);
+    expect(menu.input({ kind: 'bottom' })).toBe('moved');
+    expect(menu.input({ kind: 'tap' })).toEqual({ action: 1 });
+    expect(menu.input({ kind: 'doubleTap' })).toBeNull();
+
+    // The cursor follows its item when items are added in front, and clamps when it is removed.
+    menu.set([9, 0, 1].map((n) => ({ key: `k${n}`, label: `Item ${n}`, action: n })));
+    expect(menu.selected()).toBe(1);
+    menu.set([{ key: 'k9', label: 'Item 9', action: 9 }]);
+    expect(menu.selected()).toBe(9);
+    menu.set([]);
+    expect(menu.selected()).toBeUndefined();
+    expect(menu.input({ kind: 'tap' })).toBeNull();
+  });
+
+  it('leaves out sessions hidden on the phone', () => {
+    const state = emptyState();
+    state.sessions = [session('a', 'working', 2), session('b', 'waiting', 1)];
+    expect(withoutHidden(state, [])).toBe(state);
+    expect(withoutHidden(state, ['api']).sessions.map((s) => s.id)).toEqual(['a']);
+  });
+
+  it('shows setup instructions without a bridge and fits wide text', () => {
+    const unconfigured = { ...view(emptyState()), link: 'unconfigured' as const };
+    expect(deckItems(unconfigured).map((item) => item.action)).toEqual(['more']);
+    expect(deckInfo(unconfigured).title).toBe('Welcome to G2 Deck');
+    expect(fit('hello world', 20)).toBe('hello world');
+    expect(fit('hello world', 8)).toBe('hello wo…');
+    expect(fit('안녕하세요 반갑습니다', 10)).toBe('안녕하세요…');
   });
 
   it('offers approval only while a session waits, and maps taps to commands', () => {
     const state = emptyState();
     state.prompts = [{ id: 'p1', label: 'Continue', text: 'Continue.' }];
-    state.sessions = [
-      {
-        id: 'a',
-        project: 'shop',
-        cwd: '/shop',
-        status: 'waiting',
-        detail: 'Allow Bash?',
-        controllable: true,
-        updatedAt: 1,
-      },
-    ];
+    state.sessions = [session('a', 'waiting', 1)];
     const screen = sessionScreen(null);
-    expect(screen.render(view(state)).list?.items).toEqual(['Approve', 'Deny', '1. Continue']);
+    expect(text(screen.render(view(state)), 'menu')).toBe('Approve\nDeny\nContinue');
     const { fake, calls } = nav();
-    screen.onInput({ kind: 'tap', index: 2 }, fake);
-    expect(calls).toEqual([['send', { kind: 'claude.prompt', promptId: 'p1', sessionId: 'a' }]]);
-
-    state.sessions[0]!.status = 'idle';
-    expect(screen.render(view(state)).list?.items).toEqual(['1. Continue']);
+    screen.onInput({ kind: 'bottom' }, fake);
+    screen.onInput({ kind: 'bottom' }, fake);
     screen.onInput({ kind: 'tap' }, fake);
     expect(calls.at(-1)).toEqual([
       'send',
-      { kind: 'claude.prompt', promptId: 'p1', sessionId: 'a' },
+      { kind: 'agent.prompt', promptId: 'p1', sessionId: 'a' },
+    ]);
+
+    state.sessions[0]!.status = 'idle';
+    expect(text(screen.render(view(state)), 'menu')).toBe('Continue');
+    screen.onInput({ kind: 'tap' }, fake);
+    expect(calls.at(-1)).toEqual([
+      'send',
+      { kind: 'agent.prompt', promptId: 'p1', sessionId: 'a' },
     ]);
 
     state.sessions = [];
-    expect(screen.render(view(state)).list).toBeUndefined();
+    expect(screen.render(view(state)).texts).toHaveLength(1);
   });
 
   it('pages through the reader and leaves after the last page', () => {
@@ -285,5 +434,63 @@ describe('screens', () => {
     screen.onInput({ kind: 'bottom' }, fake);
     screen.onInput({ kind: 'bottom' }, fake);
     expect(calls).toEqual([['pop']]);
+  });
+});
+
+describe('TapCounter', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  function counter() {
+    const out: string[] = [];
+    const taps = new TapCounter((event) => out.push(event.kind), 450);
+    return { out, taps };
+  }
+
+  it('passes a single tap on after the window', () => {
+    const { out, taps } = counter();
+    taps.push({ kind: 'tap' });
+    expect(out).toEqual([]);
+    vi.advanceTimersByTime(450);
+    expect(out).toEqual(['tap']);
+  });
+
+  it('passes a double tap on after the window', () => {
+    const { out, taps } = counter();
+    taps.push({ kind: 'doubleTap' });
+    vi.advanceTimersByTime(450);
+    expect(out).toEqual(['doubleTap']);
+  });
+
+  it('turns three taps into sleep, however the firmware groups them', () => {
+    for (const group of [
+      ['tap', 'tap', 'tap'],
+      ['doubleTap', 'tap'],
+      ['tap', 'doubleTap'],
+    ] as const) {
+      const { out, taps } = counter();
+      for (const kind of group) {
+        taps.push({ kind });
+        vi.advanceTimersByTime(200);
+      }
+      vi.advanceTimersByTime(1000);
+      expect(out).toEqual(['sleep']);
+    }
+  });
+
+  it('keeps taps apart when they are slower than the window', () => {
+    const { out, taps } = counter();
+    taps.push({ kind: 'tap' });
+    vi.advanceTimersByTime(500);
+    taps.push({ kind: 'doubleTap' });
+    vi.advanceTimersByTime(500);
+    expect(out).toEqual(['tap', 'doubleTap']);
+  });
+
+  it('passes a held tap on before another gesture', () => {
+    const { out, taps } = counter();
+    taps.push({ kind: 'tap' });
+    taps.push({ kind: 'bottom' });
+    expect(out).toEqual(['tap', 'bottom']);
   });
 });

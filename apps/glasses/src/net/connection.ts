@@ -11,6 +11,8 @@ const COMMAND_TIMEOUT_MS = 8000;
 /** The bridge sends a snapshot at least every 20 seconds. */
 const SILENCE_LIMIT_MS = 45_000;
 const MAX_BACKOFF_MS = 15_000;
+/** A phone that changes networks can leave an attempt hanging. */
+const CONNECT_TIMEOUT_MS = 10_000;
 const MAX_BUFFERED_BYTES = 1_000_000;
 
 interface Waiter {
@@ -30,8 +32,10 @@ export class Connection {
   private token = '';
   private socket: WebSocket | undefined;
   private retry: ReturnType<typeof setTimeout> | undefined;
+  private connectTimer: ReturnType<typeof setTimeout> | undefined;
   private watchdog: ReturnType<typeof setInterval> | undefined;
   private attempts = 0;
+  private listening = false;
   private lastMessageAt = 0;
   private nextId = 1;
   private readonly waiters = new Map<string, Waiter>();
@@ -51,6 +55,10 @@ export class Connection {
       return;
     }
     this.watchdog ??= setInterval(() => this.checkAlive(), 10_000);
+    if (!this.listening && typeof window !== 'undefined') {
+      this.listening = true;
+      window.addEventListener('online', () => this.wake());
+    }
     this.open();
   }
 
@@ -108,9 +116,17 @@ export class Connection {
     }
     socket.binaryType = 'arraybuffer';
     this.socket = socket;
+    this.connectTimer = setTimeout(() => {
+      if (this.socket !== socket || socket.readyState !== WebSocket.CONNECTING) return;
+      console.warn('[link] connect timed out');
+      this.close();
+      this.setStatus(this.state ? 'offline' : 'connecting');
+      this.scheduleRetry();
+    }, CONNECT_TIMEOUT_MS);
 
     socket.onopen = () => {
       if (this.socket !== socket) return;
+      clearTimeout(this.connectTimer);
       this.attempts = 0;
       this.lastMessageAt = Date.now();
     };
@@ -140,8 +156,10 @@ export class Connection {
         waiter.resolve({ ok: message.ok, message: message.message });
       }
     };
-    socket.onclose = () => {
+    socket.onclose = (event) => {
       if (this.socket !== socket) return;
+      clearTimeout(this.connectTimer);
+      console.warn(`[link] closed code=${event.code}`);
       this.socket = undefined;
       this.failWaiters();
       this.setStatus(this.state ? 'offline' : 'connecting');
@@ -152,6 +170,7 @@ export class Connection {
 
   private close(): void {
     clearTimeout(this.retry);
+    clearTimeout(this.connectTimer);
     const socket = this.socket;
     this.socket = undefined;
     if (socket) {
@@ -193,6 +212,7 @@ export class Connection {
 
   private setStatus(status: LinkStatus): void {
     if (this.status === status) return;
+    console.warn(`[link] ${status} at ${new Date().toTimeString().slice(0, 8)}`);
     this.status = status;
     this.onChange();
   }

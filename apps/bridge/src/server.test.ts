@@ -6,8 +6,11 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import { encodeAudioChunk, localDate, type ServerMessage, type State } from '@g2-deck/protocol';
-import { ClaudeService } from './claude/service.ts';
-import { Tmux } from './claude/tmux.ts';
+import { InputRouter } from './agents/input.ts';
+import { OrcaCli } from './agents/orca.ts';
+import { AgentService } from './agents/service.ts';
+import { SessionTracker } from './agents/sessions.ts';
+import { Tmux } from './agents/tmux.ts';
 import { JsonFile, PromptStore } from './config.ts';
 import type { Run } from './exec.ts';
 import { JournalService } from './journal/service.ts';
@@ -91,9 +94,14 @@ beforeAll(async () => {
     new JsonFile<SpotifyTokens>(join(dir, 'spotify.json')),
   );
   const spotify = new SpotifyService(store, spotifyAuth, new SpotifyClient(spotifyAuth));
-  const claude = new ClaudeService(store, new Tmux('tmux', run, async () => undefined));
+  const tmux = new Tmux('tmux', run, async () => undefined);
+  const agents = new AgentService(
+    store,
+    { kind: 'hooks', tracker: new SessionTracker(), tmux },
+    new InputRouter(tmux, new OrcaCli('orca', run)),
+  );
   bridge = await startServer(
-    { token: TOKEN, store, prompts, spotifyAuth, spotify, claude, journal, timeline },
+    { token: TOKEN, store, prompts, spotifyAuth, spotify, agents, journal, timeline },
     0,
   );
   base = `http://127.0.0.1:${(bridge.server.address() as AddressInfo).port}`;
@@ -152,7 +160,7 @@ describe('bridge server', () => {
     commands.length = 0;
     const promptId = store.state.prompts[0]!.id;
     socket.send(
-      JSON.stringify({ type: 'command', id: 'c1', command: { kind: 'claude.prompt', promptId } }),
+      JSON.stringify({ type: 'command', id: 'c1', command: { kind: 'agent.prompt', promptId } }),
     );
     let message = await next();
     while (message.type !== 'result') message = await next();

@@ -30,19 +30,21 @@ export type SpotifyState = z.infer<typeof SpotifyStateSchema>;
 export const SessionStatusSchema = z.enum(['idle', 'working', 'waiting']);
 export type SessionStatus = z.infer<typeof SessionStatusSchema>;
 
-export const ClaudeSessionSchema = z.object({
+export const AgentSessionSchema = z.object({
   id: z.string(),
-  /** Last path segment of the working directory. */
+  /** Agent program, e.g. "claude" or "codex". */
+  agent: z.string(),
+  /** Short name of the workspace the session works in. */
   project: z.string(),
   cwd: z.string(),
   status: SessionStatusSchema,
   /** Short description of the most recent event. */
   detail: z.string(),
-  /** Whether input can be sent (the session runs in a known tmux pane). */
+  /** Whether input can be sent to the session's terminal. */
   controllable: z.boolean(),
   updatedAt: z.number(),
 });
-export type ClaudeSession = z.infer<typeof ClaudeSessionSchema>;
+export type AgentSession = z.infer<typeof AgentSessionSchema>;
 
 export const PROMPT_LIMITS = { max: 6, label: 40, text: 2000 } as const;
 
@@ -79,7 +81,7 @@ export type JournalState = z.infer<typeof JournalStateSchema>;
 
 export const StateSchema = z.object({
   spotify: SpotifyStateSchema,
-  sessions: z.array(ClaudeSessionSchema),
+  sessions: z.array(AgentSessionSchema),
   prompts: PromptListSchema,
   steps: StepsStateSchema.nullable(),
   journal: JournalStateSchema,

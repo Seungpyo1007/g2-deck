@@ -71,3 +71,53 @@ export class DuplicateFilter {
     return !duplicate;
   }
 }
+
+export const TAP_WINDOW_MS = 450;
+const SLEEP_TAPS = 3;
+
+/**
+ * The firmware reports single and double taps only, so triple taps are counted here. Taps are held
+ * for a short window; three taps within it become `sleep`, otherwise the held tap or double tap is
+ * passed on. Any other gesture passes on the held one first.
+ */
+export class TapCounter {
+  private count = 0;
+  private held: InputEvent | null = null;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(
+    private readonly emit: (event: InputEvent | { kind: 'sleep' }) => void,
+    private readonly windowMs = TAP_WINDOW_MS,
+  ) {}
+
+  push(event: InputEvent): void {
+    if (event.kind !== 'tap' && event.kind !== 'doubleTap') {
+      this.flush();
+      this.emit(event);
+      return;
+    }
+    clearTimeout(this.timer);
+    this.count += event.kind === 'tap' ? 1 : 2;
+    if (this.count >= SLEEP_TAPS) {
+      this.reset();
+      this.emit({ kind: 'sleep' });
+      return;
+    }
+    // Two separate taps in the window count as a double tap.
+    this.held = this.count === 1 ? event : { kind: 'doubleTap' };
+    this.timer = setTimeout(() => this.flush(), this.windowMs);
+  }
+
+  private flush(): void {
+    const held = this.held;
+    this.reset();
+    if (held) this.emit(held);
+  }
+
+  private reset(): void {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    this.count = 0;
+    this.held = null;
+  }
+}
