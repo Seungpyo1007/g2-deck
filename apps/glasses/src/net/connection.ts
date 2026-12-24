@@ -35,6 +35,7 @@ export class Connection {
   private connectTimer: ReturnType<typeof setTimeout> | undefined;
   private watchdog: ReturnType<typeof setInterval> | undefined;
   private attempts = 0;
+  private listening = false;
   private lastMessageAt = 0;
   private nextId = 1;
   private readonly waiters = new Map<string, Waiter>();
@@ -54,6 +55,10 @@ export class Connection {
       return;
     }
     this.watchdog ??= setInterval(() => this.checkAlive(), 10_000);
+    if (!this.listening && typeof window !== 'undefined') {
+      this.listening = true;
+      window.addEventListener('online', () => this.wake());
+    }
     this.open();
   }
 

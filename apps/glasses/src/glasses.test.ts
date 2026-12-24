@@ -296,6 +296,14 @@ describe('screens', () => {
     ]);
   });
 
+  it('offers Reconnect first while the bridge is offline', () => {
+    const state = emptyState();
+    state.prompts = [{ id: 'p1', label: 'Continue', text: 'Continue.' }];
+    const items = deckItems({ ...view(state), link: 'offline' });
+    expect(items[0]).toMatchObject({ label: 'Reconnect', action: 'reconnect' });
+    expect(deckItems(view(state)).some((item) => item.action === 'reconnect')).toBe(false);
+  });
+
   it('adds Approve and Deny above the prompts while any session waits', () => {
     const state = emptyState();
     state.prompts = [{ id: 'p1', label: 'Continue', text: 'Continue.' }];

@@ -33,6 +33,8 @@ export interface Nav {
   send(command: Command): Promise<void>;
   view(): View;
   toggleWalk(): void;
+  /** Retries the bridge connection now. */
+  reconnect(): void;
   /** Sets the session prompts go to. */
   setTarget(sessionId: string): void;
   /** Fetches a day of the journal from the bridge. */

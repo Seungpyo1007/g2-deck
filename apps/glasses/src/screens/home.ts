@@ -12,7 +12,7 @@ const DETAIL_UNITS = 46;
 const ITEM_UNITS = 24;
 const SIDE_UNITS = 17;
 
-type Action = Command | 'switch' | 'more';
+type Action = Command | 'switch' | 'more' | 'reconnect';
 
 export function recorderLine(view: View): string {
   const speech = formatDuration(view.remote.journal.todaySpeechSec);
@@ -77,6 +77,9 @@ export function deckItems(view: View): MenuItem<Action>[] {
   const add = (key: string, label: string, action: Action) =>
     items.push({ key, label: fit(label, ITEM_UNITS), action });
 
+  if (view.link === 'offline' || view.link === 'connecting') {
+    add('reconnect', 'Reconnect', 'reconnect');
+  }
   if (view.link !== 'unconfigured') {
     const target = resolveTarget(view.remote, view.targetId);
     const waiting = waitingSession(view.remote, view.targetId);
@@ -162,6 +165,7 @@ export function homeScreen(): Screen {
       if (!hit) return;
       if (hit.action === 'more') return nav.push(menuScreen());
       if (hit.action === 'switch') return nav.push(targetScreen());
+      if (hit.action === 'reconnect') return nav.reconnect();
       void nav.send(hit.action);
     },
   };

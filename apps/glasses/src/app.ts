@@ -135,6 +135,11 @@ export class App implements Nav {
     this.draw();
   }
 
+  reconnect(): void {
+    this.deps.connection.wake();
+    this.flash('Reconnecting...');
+  }
+
   toggleWalk(): void {
     const { walk, connection } = this.deps;
     if (!walk.snapshot.active) {
